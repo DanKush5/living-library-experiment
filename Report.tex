@@ -1,0 +1,324 @@
+\documentclass{article}
+
+\PassOptionsToPackage{numbers, compress}{natbib}
+\usepackage[preprint]{neurips_2026}
+\makeatletter
+\renewcommand{\@noticestring}{}
+\makeatother
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{array}
+
+% Place later-uploaded figures in ./figures using the filenames shown below.
+\graphicspath{{}{figures/}{results/final-report/}}
+\newcommand{\Eminus}{E-minus}
+\newcommand{\reportfigure}[4]{%
+  \begin{figure}[t]
+    \centering
+    \IfFileExists{#1}{%
+      \includegraphics[width=#2\linewidth]{#1}%
+    }{%
+      \fbox{\parbox{0.88\linewidth}{\centering
+        \textbf{Image placeholder}\\[0.4em]
+        Upload the figure to \texttt{\detokenize{#1}}.}}%
+    }
+    \caption{#3}
+    \label{#4}
+  \end{figure}
+}
+
+\title{Living Library for Hierarchical Embodied Planning\\
+  \large Can an AI Agent Learn from Experience? \\
+  \large CS530 Principles of Artificial Intelligence -- Fall 2026}
+
+\author{%
+  Daniel Kushnir \\
+  djk255\\
+  \And
+  Haixiang Xu\\
+  hx171\\
+  \And
+  Atharv Karbhari\\
+  amk546\\
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This project studies whether a small local language model can improve at household tasks by retaining useful experience between episodes. In the ALFWorld text environment, a planner decomposes each request into subgoals and a ReAct-style actor carries them out. We compare a no-memory baseline (C), retrieval of successful practice trajectories (D), a managed natural-language rule manual (E), and an append-only version of that manual (\Eminus). The project began with a proposal to learn executable Python skills, but early tests found that most generated skills could not be verified reliably. The implemented study therefore focuses on short, task-scoped rules and on whether evidence-based maintenance is better than simply accumulating rules. The configured experiment practices for 300 episodes, evaluates frozen memories on 134 unseen-room tasks and 70 seen-room tasks, and records task success and model cost. Available descriptive outputs show mean unseen-room success of 52.2\% for C, 61.2\% for D, 70.1\% for E, and 70.5\% for \Eminus. The managed and append-only manuals are nearly tied in these summaries, despite a large difference in final library size. These estimates come from plotting outputs that pool practice replicates and use unadjusted task-clustered intervals; they are not the preregistered hierarchical analysis. The results support further study of learned memory, but do not establish that rule maintenance improves success over append-only storage.
+\end{abstract}
+
+\section{Introduction}
+
+An agent that solves a household task once may still fail to solve a similar task later. It must locate objects, respect the order of required actions, and adapt to the room it observes. A natural approach is to let the agent retain some form of experience: either a record of a successful attempt or a compact rule that can guide future attempts.
+
+This project asks three related questions:
+\begin{enumerate}
+  \item Does learned memory improve task completion over a hierarchical agent with no cross-episode memory?
+  \item Does a manual of reusable rules perform better than retrieved examples of successful trajectories?
+  \item Does managing a rule manual using evidence improve outcomes over an append-only manual?
+\end{enumerate}
+
+The study is deliberately a small-model experiment rather than a claim of a new general agent architecture. It uses a local Qwen3.5-9B model in 4-bit quantization and keeps model weights fixed. Learning occurs through memory written during practice, not through gradient updates. All interaction is text-based; the project does not evaluate visual perception, physical manipulation, or real-robot control.
+
+The current study is the result of a substantial design change. The first proposal centered on executable Python skills, but early experiments found that generated skills were frequently unusable. The project moved to natural-language rules, shortened the planned practice budget, froze memory during evaluation, and changed the primary E-versus-\Eminus\ comparison from skill invocation to task success. Section~\ref{sec:evolution} records this change because the early proposal and the current experiment answer different questions.
+
+\reportfigure{figures/system_architecture.png}{0.92}
+{Planned overview of the implemented system: ALFWorld observations enter the planner and actor, while practice traces update the condition-specific memory. Evaluation reads that memory without changing it.}
+{fig:architecture}
+
+\section{Background and Related Work}
+
+ALFWorld connects language instructions to interactive household tasks and provides a text-based environment for studying planning and action selection~\citep{alfworld}. The present project uses its text interface: the agent receives textual observations and admissible commands, and the simulator determines whether the task goal has been reached.
+
+The acting loop follows the ReAct pattern, in which language-model reasoning is interleaved with environment actions~\citep{react}. A separate planner proposes structured subgoals; the actor then selects one admissible command at a time. This division makes task decomposition explicit while leaving local action choices responsive to new observations.
+
+The practice procedure also draws on work that lets language agents learn from interaction without changing model weights. Reflexion uses verbal feedback from failed attempts to guide subsequent trials~\citep{reflexion}; ExpeL studies extracting reusable guidance from experience~\citep{expel}. Here, retries are limited to practice for E and \Eminus, and the durable memory is a rule manual. The experiment tests the value of this particular memory and management policy; it does not claim that the underlying planning or language-agent techniques are new.
+
+\section{Project Evolution}
+\label{sec:evolution}
+
+The initial presentation proposed a ten-week proof of concept with a planner model and a smaller coding model. The coding model would turn successful procedures into Python skills. Skills would have preconditions, postconditions, use counts, failure notes, and replay tests. A candidate repair could be used provisionally, but would enter the library only after passing stored regression tests. The append-only condition would provide a comparison for the update mechanism.
+
+The revised proposal made this design more formal. It defined seven candidate conditions, 500 practice episodes for memory-building conditions, three evaluation seeds, and hypotheses about task success, GPU cost, skill invocation, and skills rendered as text. It also proposed an early pilot with thresholds for benchmark ceiling, skill reuse, subgoal reliability, and code generation.
+
+The project updates describe why the executable-skill approach was set aside: approximately 81\% of generated skill candidates were reported as unverifiable or unusable in the small-model setup. The implemented project instead stores short natural-language rules and compares a managed manual with an append-only one. Other changes include reducing practice from 500 to 300 episodes, removing the text-rendered skill condition, freezing memory for evaluation, and redefining H3 as task success for E versus \Eminus.
+
+The rule-management method also changed after testing. An early per-rule language-model judge was removed after archived examples showed that its use judgments were unreliable and could leak outcome information. The current design records a separate citation of which rules shaped a plan and uses the action trace to identify concrete harms, such as repeated rejected commands, loops, or fruitless searches. These revisions are part of the research history, not evidence that the final manager is already effective.
+
+\section{System Design}
+
+\subsection{Environment and task representation}
+
+The task environment presents household goals such as placing an object after heating, cooling, or cleaning it. The project examples cover six task families: pick-and-place, clean-and-place, heat-and-place, cool-and-place, looking at an object under a lamp, and placing two objects. The simulator exposes textual observations and a list of admissible commands. It also provides predicates for checking task progress, including whether an object is held, located at a destination, clean, hot, cold, or whether a light is on.
+
+The planner returns an ordered list of subgoals. Each subgoal includes a description, bindings for objects or locations, and postconditions drawn from the allowed predicate vocabulary. The actor works on one subgoal at a time and the code checks its postconditions against the environment state. This check prevents the planner's prose alone from deciding that a subgoal has succeeded.
+
+\subsection{Hierarchical agent}
+
+At the start of an episode, E and \Eminus\ retrieve up to eight rules for the task. The same selected rules are given to the planner and the actor. The planner proposes up to twelve subgoals; the ReAct actor issues one admissible command per step and observes the result before choosing again. The configured task budget is 30 environment actions, with a 15-action cap for an individual subgoal and a limit of 60 model calls.
+
+The planning model and actor use the same locally served Qwen3.5-9B Q4\_K\_M model. The recorded configuration runs it through an OpenAI-compatible llama.cpp server on an RTX 5070~\citep{projectconfig}. The project records prompts, model-call counts, token counts, action traces, and episode outcomes. A response cache and atomic checkpoints allow long runs to resume without replaying completed model calls.
+
+\subsection{Memory conditions}
+
+\begin{table}[t]
+\caption{Conditions in the current study. A flat ReAct agent remains in the codebase but is not a study condition.}
+\label{tab:conditions}
+\centering
+\small
+\begin{tabular}{p{0.13\linewidth}p{0.31\linewidth}p{0.48\linewidth}}
+\toprule
+Condition & Memory & How the memory is used \\
+\midrule
+C & None & Uses the planner and actor without experience from prior tasks. \\
+D & Successful trajectories & Stores first-attempt practice wins and retrieves up to three similar examples for the actor. \\
+E & Managed rule manual & Writes rules during practice and maintains them using evidence about use and harm. \\
+\Eminus & Append-only rule manual & Uses the same rule-writing and retrieval approach, but does not revise or retire existing rules. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Rule writing, evidence, and retrieval}
+
+The manual contains several rule types. A \emph{Success Process} is a short procedure for a task family; a \emph{Special Phenomenon} records a useful property of the environment; a \emph{Corrected Error} describes a safer alternative to a failed approach; an \emph{Unresolved Error} is a hidden note from an attempt that did not succeed; and an \emph{Anti-Pattern} warns against a recurring mistake. Failure-pool records are bookkeeping used to identify patterns across unsuccessful attempts.
+
+After an E or \Eminus\ practice episode, a lost attempt may be retried up to three times with a brief reflection, stopping when an attempt succeeds. Retries read the existing memory but do not update it. The Builder then proposes additions or notes under case-specific limits. Rules must be general enough to transfer: checks reject instance-specific object or room names, unsupported task steps, and commands that were not accepted in the successful source trace. Near-duplicate rules can be merged.
+
+Evidence is tied to the current rule text. A short citation call records which displayed rules the planner's plan follows. The system then checks the episode trace for observable harm, such as repeated rejection of a prescribed action, a stuck loop, or an unsuccessful search of a place the rule recommended. A used rule receives a positive, neutral, or negative score; a displayed but unused rule is recorded as shown but not followed. The current usefulness estimate uses a prior of two observations, which reduces the effect of one or two noisy episodes~\citep{libraryspec}.
+
+E can refine a rule after sufficient negative evidence, subject to a small revision limit. A proposed revision must pass text checks and replay on up to three stored tasks without showing harm. Rules that remain harmful, or are repeatedly shown but rarely followed, can be retired. \Eminus\ keeps the same evidence collection and ranking but cannot make these management changes. Retrieval first considers the task's Success Process, then ranks other eligible rules by similarity to the task and their accumulated usefulness.
+
+\reportfigure{figures/practice_memory_loop.png}{0.94}
+{Planned practice-time loop showing an initial attempt, optional reflection and retry, trace-based evidence, rule writing, and E-only maintenance.}
+{fig:practice-loop}
+
+\section{Experimental Method}
+
+\subsection{Hypotheses and metrics}
+
+The preregistered hypotheses are:
+\begin{itemize}
+  \item \textbf{H1:} E versus D on task success. The study asks whether a managed rule manual can match or exceed retrieved successful trajectories.
+  \item \textbf{H2:} E versus D on amortized weighted tokens per evaluation task. Input tokens receive weight 1 and output tokens weight 4; practice and retry costs are included and amortized over evaluation tasks.
+  \item \textbf{H3:} E versus \Eminus\ on task success. This tests whether management adds value beyond writing and retrieving rules.
+\end{itemize}
+
+E versus C is a secondary comparison of learned memory with no memory. The in-distribution evaluation is also secondary to the unseen-room evaluation. The preregistered success criterion requires either an E--D success advantage of at least 10 percentage points, or a difference whose interval includes zero together with at least 30\% lower amortized cost, and a positive H3 result with Holm-adjusted $p \leq 0.05$~\citep{projectprotocol}.
+
+\subsection{Practice and evaluation data}
+
+Practice episodes are drawn from the ALFWorld training split. The configuration specifies 300 episodes for each practice replicate and practice seeds 0 and 1. Later, to reduce compute, the project retained one practice replicate for D and two each for E and \Eminus. C has no practice memory. Practice conditions share the same game order within each replicate. Episodes are run in batches of eight using the memory state at the beginning of the batch; results are committed in a fixed order.
+
+Evaluation uses one task-order seed (11). The primary out-of-distribution (OOD) set contains 134 tasks from unseen rooms. The secondary in-distribution (ID) set contains 70 seen-room tasks that are separate from the development set. Another set of 70 development tasks is reserved for offline checks and the early gate. Every evaluation episode reads a frozen practice memory; no test result is added to any library.
+
+There is a deliberate asymmetry in H1: D stores first-attempt wins, while E and \Eminus\ may retry failed practice episodes before building their manuals. Retry costs are charged to the rule conditions. This is specified in the protocol and should be considered when interpreting E--D as a comparison of complete learning procedures rather than memory formats alone.
+
+\subsection{Statistical analysis}
+
+The preregistered analysis uses a hierarchical paired bootstrap. It resamples evaluation tasks and, within each condition, resamples practice-memory replicates; this allows uncertainty across both tasks and learned libraries to contribute to the interval. Centered two-sided bootstrap $p$-values are corrected with Holm's method across H1--H3. Cost is calculated from weighted tokens, including each replicate's practice and retries.
+
+The early gate is a safeguard against a serious implementation failure, not a hypothesis test. After 75 practice episodes, E's replicate-0 memory is frozen and compared with C on 30 development tasks. The run is stopped if E wins more than three fewer tasks than C; those gate tasks are not included in H1--H3.
+
+\section{Results}
+
+\subsection{Task success}
+
+Table~\ref{tab:success} summarizes the available generated report outputs~\citep{runoutputs}. OOD values are the mean over 134 tasks and, for E and \Eminus, two practice-memory replicates. ID values are averaged over 70 tasks and the same number of memory replicates. The E and \Eminus episode counts are therefore twice the number of unique test tasks.
+
+\begin{table}[t]
+\caption{Descriptive task-success rates in the checked-in plotting summary. These are not the preregistered hierarchical estimates.}
+\label{tab:success}
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Condition & OOD successes / episodes & OOD success & ID successes / episodes & ID success \\
+\midrule
+C & 70 / 134 & 52.2\% & 40 / 70 & 57.1\% \\
+D & 82 / 134 & 61.2\% & 46 / 70 & 65.7\% \\
+E & 188 / 268 & 70.1\% & 99 / 140 & 70.7\% \\
+\Eminus & 189 / 268 & 70.5\% & 96 / 140 & 68.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On OOD tasks, the generated paired plot estimates E--D at $+9.0$ percentage points, with an unadjusted 95\% task-bootstrap interval of $[+1.1,+16.8]$. E--\Eminus\ is estimated at $-0.4$ points, with interval $[-6.0,+5.2]$. E--C is $+17.9$ points, with interval $[+9.7,+25.7]$. On ID tasks, the corresponding estimates are $+5.0$ points for E--D, $+2.1$ for E--\Eminus, and $+13.6$ for E--C; all but E--C have intervals spanning zero in the generated summary.
+
+These figures are useful for describing the run, but they pool replicate libraries when resampling tasks and do not apply the registered Holm correction. The formal analysis code specifies a hierarchical bootstrap; its adjusted hypothesis results are not included in the checked-in plotting summary. Accordingly, this report does not treat the intervals above as confirmatory. The observed E--D point estimate is below the 10-point target, and the E--\Eminus\ point estimate is slightly negative. A registered analysis is needed before drawing a final conclusion about H1--H3.
+
+\reportfigure{figures/evaluation_success.png}{0.84}
+{OOD task-success comparison. Upload a chart with the condition-level rates and uncertainty intervals from the final preregistered analysis.}
+{fig:ood-success}
+
+\reportfigure{figures/paired_differences.png}{0.84}
+{Paired OOD and ID differences for H1, H3, and the secondary E--C comparison. Use the adjusted intervals and p-values from the registered analysis.}
+{fig:paired-differences}
+
+\subsection{Library growth and practice variability}
+
+The saved study report shows that management sharply constrained manual size~\citep{runoutputs}. After 300 practice games, E replicate 0 had 26 visible rules (32 total records) and E replicate 1 had 34 visible rules (40 total). The append-only libraries had 159 visible rules (173 records) and 170 visible rules (190 records), respectively. This is evidence that the management policy controlled growth; by itself, it does not show that the smaller manuals were more accurate or useful.
+
+Practice success fluctuates across games and across learned libraries. The two E replicates disagreed on first-attempt success in 143 of 300 paired practice tasks; the two \Eminus\ replicates disagreed on 137. This variability reinforces the need to treat a learned library as a source of uncertainty, rather than treating one library's evaluation as representative of the condition.
+
+\reportfigure{figures/library_growth.png}{0.94}
+{Visible rules, hidden notes, and anti-patterns across practice for each E and \Eminus\ replicate.}
+{fig:library-growth}
+
+\reportfigure{figures/practice_and_snapshot_curves.png}{0.94}
+{Practice first-attempt success and frozen-memory performance at practice milestones. Keep the training curve separate from the evaluation curve when preparing the final figure.}
+{fig:learning-curves}
+
+\subsection{Cost and episode-level behavior}
+
+The available plotting summary reports evaluation-only weighted tokens per task of about 55{,}019 for C, 57{,}115 for D, 50{,}932 for E, and 53{,}153 for \Eminus. These values exclude the cost of building the memories and therefore do not answer H2, which amortizes practice and retries. The project also contains a cumulative cost plot intended to show the E--D break-even pattern, but the final H2 claim should come from the registered cost analysis.
+
+The error summaries show persistent action-budget exhaustion and inadmissible commands, including invalid navigation or appliance actions. The manual does not eliminate these errors. A later analysis could normalize error counts by evaluated episodes and break them down by task family, since raw counts are affected by the different number of evaluation episodes per condition.
+
+\subsection{Selected replay examples}
+
+The repository includes paired visual replays that make individual decisions easier to inspect. In the selected examples, E sometimes reaches the goal in fewer actions or succeeds where C does not. These are useful for understanding what a retrieved rule can change in a particular trajectory, but they are selected cases, not an unbiased sample. The C and E recordings also come from separate evaluation runs. The report therefore uses replay images only as qualitative illustrations, not as evidence for a population-level effect.
+
+\reportfigure{figures/alfworld_replay_pair.png}{0.94}
+{Placeholder for a paired ALFWorld replay screenshot with the task, condition labels, key actions, and the rule shown to E.}
+{fig:replay-example}
+
+\section{Discussion}
+
+The descriptive results are consistent with learned memory helping the small agent: both D and the rule conditions exceed C on the unseen-room task set. The rule conditions have higher mean success than trajectory memory in this run, but their average advantage is about nine points and comes with substantial variation between the learned libraries. The configured criterion asks for a ten-point advantage or a cost-qualified tie, so the plotted point estimate alone does not settle H1.
+
+The central result about management is less favorable. E and \Eminus\ have almost identical mean OOD success, while E's manuals are much smaller. This suggests that the manager can control memory growth without an obvious average success penalty in the observed runs. It does not show that management improves task success, and the present E--\Eminus\ estimate does not support that claim. It also leaves open whether the same result would hold with more practice replicates or on a different test sample.
+
+The project history explains why the final question differs from the initial one. The original skill proposal aimed to test executable procedures and code repair. The implemented study instead tests the quality and maintenance of natural-language advice after the code-generation route proved unreliable with the available model. This pivot improves feasibility and makes the learned memory easier to inspect, but it narrows the conclusion: the report concerns a text rule manual, not a general executable skill library.
+
+\section{Limitations and Threats to Validity}
+
+\paragraph{Limited evaluation replication.}
+There is one evaluation seed. E and \Eminus\ each have two practice-memory replicates, while D has one after a compute-saving amendment. The test set and condition-level estimates are therefore not equally replicated across memory conditions.
+
+\paragraph{Practice asymmetry.}
+E and \Eminus\ can retry failures during practice; D retains only first-attempt successes. This reflects the implemented learning procedures and is charged in cost, but it means that the E--D contrast does not isolate representation alone.
+
+\paragraph{Uncertainty in the descriptive outputs.}
+The checked-in plotting report pools practice replicates and uses unadjusted task-bootstrap intervals. It is not the registered hierarchical analysis with Holm correction. The official inferential report should replace the descriptive intervals before the paper is used to claim that a hypothesis passed or failed.
+
+\paragraph{Small and fixed benchmark.}
+The evaluation covers 134 unseen-room tasks and 70 seen-room tasks from one simulator and one model family. The results do not establish transfer to physical robots, visual inputs, other household simulators, larger models, or open-ended environments.
+
+\paragraph{Rule attribution and harm detection.}
+Rule use is inferred from a separate language-model citation call, while harm is identified through a defined set of trace patterns. These checks improve on judging a rule from the episode outcome alone, but citations can be mistaken and trace rules will miss some semantic harms.
+
+\paragraph{Selected qualitative examples.}
+Replay pairs illustrate behavior but do not estimate average performance. Because the C and E examples were drawn from separate runs, visual differences should not be attributed solely to an individual rule.
+
+\paragraph{Cost and hardware.}
+Token weighting is a proxy for inference cost. Actual latency depends on batching and hardware, and the locally served model does not provide reliable per-request GPU time. Evaluation-only token averages should not be presented as amortized H2 results.
+
+\section{Conclusion}
+
+The project has become a controlled study of learned textual memory for a small language-model agent in ALFWorld. It compares no memory, successful trajectories, a managed rule manual, and an append-only manual under frozen evaluation. The available run summaries show higher unseen-room success for all memory conditions than for the no-memory baseline, while E and \Eminus\ are nearly tied in mean success despite a large difference in library size. The evidence supports the claim that memory is promising and that management limits growth; it does not yet establish that management improves success or reduces total cost. Those claims depend on the preregistered hierarchical analysis, including practice cost and replicate uncertainty.
+
+\section*{Acknowledgments}
+
+The authors thank the course staff and the open-source ALFWorld, ReAct, Reflexion, and ExpeL communities whose tools and research made this project possible.
+
+\begin{thebibliography}{99}
+\small
+
+\bibitem{alfworld}
+M.~Shridhar, X.~Yuan, M.-A.~C\^{o}t\'{e}, Y.~Bisk, A.~Trischler, and M.~Hausknecht.
+\newblock ALFWorld: Aligning text and embodied environments for interactive learning.
+\newblock In \emph{International Conference on Learning Representations}, 2021.
+\newblock arXiv:2010.03768. \url{https://arxiv.org/abs/2010.03768}.
+
+\bibitem{react}
+S.~Yao, J.~Zhao, D.~Yu, N.~Du, I.~Shafran, K.~Narasimhan, and Y.~Cao.
+\newblock ReAct: Synergizing reasoning and acting in language models.
+\newblock In \emph{International Conference on Learning Representations}, 2023.
+\newblock arXiv:2210.03629. \url{https://arxiv.org/abs/2210.03629}.
+
+\bibitem{reflexion}
+N.~Shinn, F.~Cassano, E.~Berman, A.~Gopinath, K.~Narasimhan, and S.~Yao.
+\newblock Reflexion: Language agents with verbal reinforcement learning.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2023.
+\newblock arXiv:2303.11366. \url{https://arxiv.org/abs/2303.11366}.
+
+\bibitem{expel}
+A.~Zhao, D.~Huang, Q.~Xu, M.~Lin, Y.-J.~Liu, and G.~Huang.
+\newblock ExpeL: LLM agents are experiential learners.
+\newblock arXiv:2308.10144, 2023. \url{https://arxiv.org/abs/2308.10144}.
+
+\bibitem{projectprotocol}
+D.~Kushnir, H.~Xu, and A.~Karbhari.
+\newblock Living Library experiment: Current protocol and amendments.
+\newblock Project repository, 2026. \texttt{living\_library/protocol.py}.
+
+\bibitem{libraryspec}
+D.~Kushnir, H.~Xu, and A.~Karbhari.
+\newblock Living Library experiment: Rule library specification.
+\newblock Project repository, 2026. \texttt{LIBRARY-SPEC.md}.
+
+\bibitem{projectconfig}
+D.~Kushnir, H.~Xu, and A.~Karbhari.
+\newblock Living Library experiment: Study configuration.
+\newblock Project repository, 2026. \texttt{configs/pilot.json}.
+
+\bibitem{runoutputs}
+D.~Kushnir, H.~Xu, and A.~Karbhari.
+\newblock Study 2 plotting summary and final report artifacts.
+\newblock Project outputs dated 27 November 2026. \texttt{results/final-report/}.
+
+\end{thebibliography}
+
+\end{document}
