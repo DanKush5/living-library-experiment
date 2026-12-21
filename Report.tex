@@ -17,6 +17,8 @@
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
 \titlespacing*{\section}{0pt}{12pt}{4pt}
 \titlespacing*{\subsection}{0pt}{8pt}{2pt}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{1em}{}
+\titlespacing*{\subsubsection}{0pt}{6pt}{2pt}
 \captionsetup{font=small,labelfont=bf,labelsep=period,skip=5pt}
 \definecolor{ink}{HTML}{192529}
 \definecolor{muted}{HTML}{405258}
@@ -50,6 +52,38 @@
   \node[value,anchor=south east,text=teal] at (302,#4) {#4};
   \end{scope}}
 
+\newcommand{\turnpanel}[8]{% title, ymax, ystep, yscale, E rep1, E rep2, E- rep1, E- rep2
+  \begin{scope}[x=.0128cm,y=#4cm]
+  \node[anchor=south west,value] at (-30,#2*1.07) {#1};
+  \foreach \v in {0,#3,...,#2}{
+    \draw[grid] (0,\v)--(300,\v);
+    \node[anchor=east,tick] at (-5,\v) {\v};}
+  \foreach \v in {0,100,200,300}{
+    \draw[muted] (\v,0)--(\v,-.02/#4);
+    \node[anchor=north,tick] at (\v,-.05/#4) {\v};}
+  \draw[very thick,rust] plot coordinates {#7};
+  \draw[very thick,rust,dashed] plot coordinates {#8};
+  \draw[very thick,teal] plot coordinates {#5};
+  \draw[very thick,teal,dashed] plot coordinates {#6};
+  \end{scope}}
+\newcommand{\barpanel}[5]{% title, ymax, ystep, yscale, groups (index/E/E-/label)
+  \begin{scope}[x=1cm,y=#4cm]
+  \node[anchor=south west,value] at (-.4,#2*1.07) {#1};
+  \foreach \v in {0,#3,...,#2}{
+    \draw[grid] (0,\v)--(4.4,\v);
+    \node[anchor=east,tick] at (-.1,\v) {\v};}
+  \foreach \g/\a/\b/\lab/\na/\nb in {#5}{
+    \fill[teal] (\g*1.1+.08,0) rectangle (\g*1.1+.5,\a);
+    \fill[rust] (\g*1.1+.52,0) rectangle (\g*1.1+.94,\b);
+    \node[anchor=south,font=\sffamily\tiny,text=teal] at (\g*1.1+.29,\a) {\na};
+    \node[anchor=south,font=\sffamily\tiny,text=rust] at (\g*1.1+.73,\b) {\nb};
+    \node[anchor=north,tick,font=\sffamily\scriptsize] at (\g*1.1+.51,-.03/#4) {\lab};}
+  \node[anchor=south,font=\sffamily\tiny,text=ink] (note) at (2.2,1.34) {Small numbers = count of rules};
+  \draw[->,ink,thin] ([xshift=.25cm]note.south west) -- ++(-.25cm,-.3cm);
+  \draw[->,ink,thin] (note.south) -- ++(0,-.3cm);
+  \draw[->,ink,thin] ([xshift=-.25cm]note.south east) -- ++(.25cm,-.3cm);
+  \end{scope}}
+
 \begin{document}
 \pdfbookmark[1]{Living Library for Hierarchical Embodied Planning}{title}
 \begingroup
@@ -71,72 +105,78 @@ djk255&hx171&amk546
 \endgroup
 
 \begin{abstract}
-Household kitchens vary in layout, but many chores involve similar objects and steps. Natural-language notes might let one household robot share useful experience with another, but would those notes help when the room changes? We study this question using a small language model in ALFWorld, a text-based household simulator. On 134 tasks in unfamiliar simulated rooms, the agent completed 52.2\% without notes, 61.2\% with saved examples, and about 70\% with either of two rulebooks. The edited rulebooks stored about one fifth as many rules as the keep-all rulebooks, while the two approaches differed by only one win across 268 attempts each. These results measure performance in ALFWorld, not in physical kitchens.
+AI agents that work for a long time, whether in a kitchen, a codebase, or a network, keep meeting new environments that share the same kinds of tasks. Written notes could let an agent carry experience from one environment to the next, but would those notes still help in an unfamiliar one, and what happens to them as they pile up? We call this idea a living library: a self-improving library of skills and experiences that lets an agent adapt, at least to some degree, to new tasks. We study it in ALFWorld, a text-based household simulator, using a small language model. On 134 tasks in unfamiliar simulated rooms, the agent completed 52.2\% without notes, 61.2\% with saved examples, and about 70\% with either of 2 rulebooks. The rulebook that could revise and retire its own tips (E) stored about one fifth as many rules as the rulebook that kept every tip (E$-$), while the 2 rulebooks differed by only 1 win across 268 attempts each. These results measure performance in ALFWorld, not in physical kitchens or other real deployments.
 \end{abstract}
 
 \section{Introduction}
-Household robots may encounter kitchens with different layouts, appliance models, and object locations. Still, many chores involve similar objects and steps. A natural-language note can describe a useful procedure, such as heating a mug, without referring to one exact room or appliance model. In principle, one robot could share that note with another working in a different kitchen. Would the note actually help when the setting changes?
+\subsection{Motivation}
+A coding agent that returns to a different repository each week keeps meeting the same kinds of build errors and test conventions. A security tester meets a different network each time, with the same classes of misconfiguration, and an engineering assistant works on new designs that follow familiar procedures. In each case the environment changes (different files, machines, layouts, tools) while the kind of task and the useful tricks stay similar. Natural language is a convenient way to write such tricks down: a note can say ``open the container before putting something in it'' without naming one particular container, so it applies in many places. Notes written in text are also cheap to share between agents and easy for a person to read, correct, and audit.
 
-We study this question in ALFWorld~\cite{alfworld}, a text-based household simulator. It describes rooms in text, accepts commands such as \emph{open cabinet 2}, and checks whether a task is complete. The agent must search for objects and choose actions within a 30-move limit. ALFWorld lets us test whether advice carries across unfamiliar simulated rooms; it does not test robots in physical kitchens.
+This suggests a simple method for agents that improve with experience without retraining the model: the agent writes notes after each task, and later agents read them. Whether the method is worth using depends on 2 questions. First, do notes written in one set of environments help in unfamiliar ones? Second, what happens to the notes over time? An agent that adds a note after every task builds an ever-longer manual, and a long manual can contain stale, redundant or contradictory advice.
 
-For example, we asked an agent to put a hot mug in a cabinet. In one attempt, it found the mug and the stove, then spent the rest of its 30 moves trying to make the stove cooperate. In another, it went to the microwave and finished in eight moves.
+\subsection{The testbed and the agent}
+Real deployments are expensive and hard to measure, so we study both questions in a small proxy, ALFWorld~\cite{alfworld}, a text-based household simulator. The simulator describes rooms in text, accepts commands such as ``open cabinet 2,'' and checks whether a task is complete. The agent must search for objects and choose actions within a 30-move limit. Every kitchen is laid out differently, but all contain a microwave, a sink, and cabinets, and a note about heating a mug does not need to name one model of microwave. If notes cannot help in a fully checkable setting like this one, there is little reason to expect them to help in messier ones. If they can, that is a first sign for other domains, not proof. We test only simulated households, not physical robots, coding agents, or any other real deployment.
 
-If we save the whole successful game, the next agent can see exactly how to open the cabinet. It also gets directions to a mug that may have moved. If we save just the microwave trick, will it figure out the rest?
+The agent in this study is built from one small language model, Qwen3.5-9B, which plays 4 roles depending on the instructions it is given. The design is hierarchical: at the top level, a planner reads the task and breaks it into subgoals, such as ``find a cloth,'' ``wash it,'' ``put it in a cabinet.'' At the bottom level, an actor works on one subgoal at a time and chooses a single text command per move, such as ``go to tub 1.'' The actor sees the simulator's reply after every move, so it can react to what it finds. The third role is a memory, which hands both the planner and the actor a few relevant tips at the start of each game. The fourth is a rule writer, which reviews finished practice games and updates the memory. The agent is embodied in the sense that it acts inside a simulated world and sees the result of each move. Section~3 walks through one game in detail.
 
-\subsection{Prior work and motivation}
-Voyager~\cite{voyager} gave a Minecraft agent a library of code. Once it learned a skill, it could call that code again and build more complicated skills on top of it. That inspired our first design. Why work out how to use a microwave every time the object changes?
+To see why the memory matters, consider a task we ran: put a hot mug in a cabinet. In one attempt, the agent found the mug and the stove, then spent the rest of its 30 moves trying to make the stove cooperate. In another, it went to the microwave and finished in 8 moves. We could save the whole successful game, which shows exactly how to open the cabinet but also gives directions to a mug that may have moved. Or we could save just the microwave trick and leave the agent to work out the rest. The study compares these choices.
 
-ExpeL~\cite{expel} lets an agent look up successful examples and draw lessons from past attempts. In AutoManual~\cite{automanual}, a planner consults rules while a separate writer updates them. We liked the idea of a manual we could read, especially if a small model running on one graphics card could write it for itself.
+\subsection{Terms and the 4 agents}
+We use a few terms throughout. A task (or chore) is one request, and a game is one attempt at a task. A \emph{tip} (or rule) is one saved note. A \emph{recipe} is a tip that describes the whole procedure for one kind of task. Not every tip is a recipe: recipes exist only in the rulebooks (E and E$-$), which start with 6 of them, one per task type, and then add other tips written from experience, such as corrections after a failed attempt. D has no recipes, only saved example games. A \emph{rulebook} (also called a book, manual, or notebook) is the collection of tips an agent can consult. We compare 4 agents. C has no memory. D reads saved example games. E$-$ writes tips into a keep-all rulebook that never changes existing tips. E writes tips into an edited rulebook that can revise and retire tips. Each rulebook type was built twice, which is why E and E$-$ each have 268 test attempts (134 tasks, 2 rulebooks). The same labels are used throughout.
 
-To test whether updating the rules helped, we compared two versions of the agent. Both could add tips. One could also revise or retire existing rules; the other kept each tip once written. We asked whether allowing the agent to update its rulebook improved performance in unfamiliar rooms.
+In unfamiliar rooms, notes raised success from 52\% (C) to about 70\% (E and E$-$). The edited and keep-all rulebooks performed about equally, and the edited rulebook did so with about one fifth as many rules. Section~2 describes the earlier designs we abandoned, including saved Python code, and why we moved to plain-English tips. Section~3 follows the final agent through one game, Section~4 explains how a game becomes a tip, Section~5 sets up the comparison, and Section~6 reports the results.
 
-\section{How we got from Python to a notebook}
+\subsection{Prior work and the question we test}
+Our design draws on earlier work. Voyager~\cite{voyager} gave a Minecraft agent a library of code that it could call again and build on, which inspired our first design: save a working routine and reuse it, rather than rediscover how to use a microwave whenever the object changes. ExpeL~\cite{expel} lets an agent look up successful examples and draw lessons from past attempts. In AutoManual~\cite{automanual}, a planner consults rules while a separate writer updates them. We liked the idea of a manual a person could read, especially if a small model running on one graphics card could write it for itself.
+
+To test whether updating the rules helps, we compare E and E$-$. Both can add tips. E can also revise or retire existing tips, while E$-$ keeps each tip once written. The question is whether allowing the agent to update its rulebook improves performance in unfamiliar rooms.
+\section{How we got from Python to plain-English rules}
 \subsection{The trouble with planning ahead}
-The part of the agent that chose moves, the \emph{actor}, originally tried to write out a whole program before it had explored the room. Imagine writing directions to the mug before you know which cupboards are open, let alone what's inside them. In an early check with a larger model, this actor went 0 for 17. A separate six-game check with a step-by-step actor went six for six. The samples were small and different, but watching the games made the choice easy. We switched to ReAct~\cite{react}, which lets the actor see what happened after each move.
+The part of the agent that chose moves, the actor, originally tried to write out a whole program before it had explored the room, which is like writing directions to a mug before knowing which cupboards are open. In an early check with a larger model, an actor that wrote its whole program up front won 0 of 17 games. A separate 6-game check with an actor that chose one move at a time won all 6. The samples were small and used different setups, but the gap was large enough to settle the choice. We switched to ReAct~\cite{react}, in which the actor alternates a short reasoning step with one action and sees the result before the next step.
 
-We still liked the idea of saving code. If the agent had just heated a mug, we could ask it to write a Python routine for heating things. Then we could replay that part of the game to check the routine before saving it. This gave us a way to catch a mistake before another game inherited it.
+We still liked the idea of saving code. If the agent had just heated a mug, we could ask it to write a Python routine for heating things. We could then replay that part of the game to check the routine before saving it, which would catch a mistake before another game inherited it.
 
-The snag was getting the model to write the particular routine we asked for. It would often try to solve the entire chore again. Our checks rejected about 81\% of the proposed skills. Over 24 games we sent the error messages back to the model. Of the roughly 60 rejected candidates, it fixed zero.
+The snag was getting the model to write the particular routine we asked for. It would often try to solve the entire chore again. When replayed against the game they came from, about 81\% of the proposed routines failed our checks. Over 24 games we sent the error messages back to the model. Of the roughly 60 rejected candidates, it fixed zero. We therefore dropped saved code and moved to plain-English tips.
 
-\subsection{The first manual}
-We gave the model records of 40 practice games and asked for short instructions another agent could read. Our first manual had room for 12 rules. We also tried letting the writer add as many as it liked. We then froze each manual, meaning the agent could consult it but couldn't change it during the check.
+\subsection{The first rulebook}
+We gave the model records of 40 practice games and asked for short instructions another agent could read. Our first rulebook had room for 12 rules. We also tried letting the writer add as many as it liked. We then froze each rulebook, meaning the agent could consult it but could not change it during the check.
 
-Figure~1 compares the same 30 development chores. We used these games to make design decisions and kept them separate from the final test.
+Figure~1 compares the 3 setups on the same 30 development tasks. We used these tasks only for design decisions and kept them separate from the final test.
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[x=.285cm,y=.62cm]
- \foreach \y/\label/\wins/\dotshade in {3/No notes/19/slate,2/Up to 12 rules/23/teal,1/No rule limit/21/rust}{
+ \foreach \y/\label/\wins/\dotshade in {3/No rulebook/19/slate,2/Up to 12 rules/23/teal,1/No rule limit/21/rust}{
    \node[anchor=east] at (-.25,\y) {\label};
    \foreach \i in {1,...,30}{
     \ifnum\i>\wins \fill[grid] (\i,\y) circle (2.65pt);
     \else \fill[\dotshade] (\i,\y) circle (2.65pt);\fi}
    \node[anchor=west,value] at (30.6,\y) {\wins/30};}
+ \node[tick,anchor=north] at (15.5,.45) {Chores completed on the 30 development chores (one dot per chore)};
+ \node[tick,rotate=90] at (-9.5,2) {Setup};
 \end{tikzpicture}
-\caption{Early development check. Each dot is one chore, with wins grouped on the left.}
+\caption{Early development check. Each dot is one task, with wins grouped on the left.}
 \end{figure}
 
-The small manual gained four wins over a blank notebook. The larger one gained two. A couple of games going the other way would have changed which manual we preferred. We dropped the cap so we could watch what happened as the advice piled up.
+The 12-rule rulebook gained 4 wins over no rulebook, and the uncapped one gained 2. With only 30 tasks, a gap of 2 wins is within noise, and a couple of games going the other way would have changed which rulebook we preferred. We dropped the cap so we could watch what happened as the advice piled up.
 
 
-\subsection{Six recipes, 44 versions}
-We called the general procedure for each kind of chore a \emph{recipe}. We had one each for putting away one or two objects, cleaning, heating, cooling, and examining an object under a lamp.
+\subsection{6 recipes, 44 versions}
+We called the general procedure for each kind of chore a recipe. We had one each for putting away 1 object, putting away 2 objects, cleaning, heating, cooling, and examining an object under a lamp.
 
-Our first rule-updating system could rewrite a recipe after a single win. In one early run, the six recipes went through 44 versions in just 94 practice games. Find something in a drawer and suddenly the next search began with drawers. Find it in a cabinet and the advice could flip again.
+Our first rule-updating system, an early version of the edited rulebook (E), could rewrite a recipe after a single win. In one early run, the 6 recipes went through 44 versions in just 94 practice games. An object found once in a drawer made the next search begin with drawers; finding one in a cabinet could flip the advice again.
 
-On those 94 games the edited manual won 47 first attempts. The version that kept its rules won 61. We paused the run. In the 21 games that only the keep-all version won, the agent with the edited book spent 263 moves on cabinets and drawers. Its counterpart spent 64.
+On those 94 games the edited version won 47 first attempts, meaning games won before any retry. The version that kept its rules (E$-$) won 61. We paused the run. In the 21 games that only the keep-all version won, the agent with the edited book spent 263 moves on cabinets and drawers. Its counterpart spent 64.
 
-We tried locking down established recipes and restarted practice. That bought us a different problem. One heating recipe went 0 for 5 and was protected because it was the only one we had. We needed a way to tell when a particular instruction had actually led the agent astray.
+We tried locking down established recipes and restarted practice. That created a different problem. One heating recipe went 0 for 5 and was protected because it was the only one we had. We needed a way to tell when a particular instruction had actually led the agent astray. Section~3 describes the agent we built from these lessons, and Section~4 describes how it decides which tips to trust.
 
 \section{How the final agent worked}
-We used one small language model, Qwen3.5-9B, running locally on a single graphics card. We gave it different jobs by changing the instructions it received. When we say the agent learned, what changed was the text it could look up the next time it played. The model itself stayed fixed.
+We used one small language model, Qwen3.5-9B, running locally on a single graphics card. Section~1 introduced its 4 roles (planner, actor, memory, and rule writer); this section follows them through one game. When we say the agent learned, what changed was the text it could look up the next time it played. The model itself stayed fixed.
 
 \subsection{From a request to a sequence of moves}
-Take a real request from development. The agent had to put a clean cloth in a cabinet. The room description mentioned a tub, a sink, a towel rack and five cabinets. It said nothing about where to find the cloth.
+Take a real request from development: ``put a clean cloth in a cabinet.'' The room description mentioned a tub, a sink, a towel rack, and 5 cabinets. It said nothing about where the cloth was.
 
-Start at the memory box in Figure~2. The agent took the cleaning recipe first, then ranked other tips by how closely they matched the request and how useful they had been in practice. It picked up to eight tips once, at the start of the game.
-
-Both the planner and actor read those notes. The planner set smaller goals, beginning with finding the cloth. The actor chose the next command.
+Figure~2 shows the loop, starting at the memory box. At the start of the game, the memory selected up to 8 tips and kept that set for the whole game. It took the cleaning recipe first, then ranked the other tips by how closely they matched the request and by the evidence of how useful they had been in practice (Section~4.3). Both the planner and the actor read the selected tips. The planner turned the request into smaller goals; here, ``find a cloth, wash it, put it in a cabinet.'' The actor chose one command at a time to pursue the current goal.
 
 \begin{figure}[H]
 \centering
@@ -158,20 +198,19 @@ Both the planner and actor read those notes. The planner set smaller goals, begi
  \draw[flow,dashed] (writer.north) -- ++(0,.45) -| (memory.north);
  \node[font=\small,above] at (5,3.03) {Practice only};
 \end{tikzpicture}
-\caption{A game with a rule manual. Both the planner and actor see the same tips. The dashed path updates the manual between games during practice.}
+\caption{A game with a rulebook. Both the planner and actor see the same tips. The dashed path updates the rulebook between games during practice.}
 \end{figure}
 
-The bottom loop is where the agent spent most of its time. When it went to the tub, the simulator reported a bar of soap and \emph{cloth 2}. Only then could the actor ask to take that particular cloth. The program checked whether the agent was holding it before moving on to washing it. A plan could sound perfectly sensible while the agent's hands were still empty.
+The loop from the actor to ALFWorld and back, labeled ``What changed?'' in Figure~2, is where the agent spent most of its time. The plan ``find a cloth, wash it, put it in a cabinet'' cannot start with a known step: nothing in the room description says where the cloth is, so the planner cannot know which location to name. Only by acting can the agent find out. When the actor went to the tub, the simulator reported a bar of soap and ``cloth 2''. Only then could it ask to take that particular cloth. Before moving on to washing, a check in the agent's code confirmed that the agent was actually holding the cloth. Without it, the agent could try to wash the cloth with empty hands after the first step had failed. The actor therefore reacts to each simulator reply, and the planner's goals are checked against the simulator.
 
-\newpage
-\subsection{One bathroom, two attempts}
-One tip suggested checking the tub and counters before opening drawers.
+\subsection{One bathroom, 2 attempts}
+In development, a tip written during practice suggested checking the tub and counters before opening drawers. In ALFWorld a towel and a cloth are different objects, and the task asks for a cloth.
 
 \begin{table}[H]
 \centering
 \begin{tabularx}{\linewidth}{@{}lLL@{}}
 \toprule
- & \textbf{No memory} & \textbf{Edited rules}\\
+ & \textbf{C: no memory} & \textbf{E: edited rules}\\
 \midrule
 Search & Takes a towel from the rack. & Finds the cloth in the tub.\\
 Wash & Tries to wash the towel. The simulator rejects the command. & Takes the cloth to the sink and washes it.\\
@@ -180,28 +219,28 @@ Finish & Runs out of moves, still holding the towel. & Opens the cabinet and put
  & \textbf{30 moves, unfinished} & \textbf{7 moves, done}\\
 \bottomrule
 \end{tabularx}
-\caption{Two development runs on the same game. The first choices sent the agents in different directions.}
+\caption{One development game, one run per agent, shown as an illustration only. The first choices sent the agents in different directions.}
 \end{table}
 
-The tip worked in this bathroom. How much should the writer trust a search that worked once?
+The tip worked in this bathroom, but a search that worked once may not work in the next room. The bathroom game also shows why plans must be checked against the simulator. The rule writer therefore needs a way to decide which tips to keep, which Section~4 describes.
 
 \section{How a game became a rule}
-The dashed arrows in Figure~2 show what happened during practice. The writer reviewed the goal, the plan and the moves after each game. To run several games at once, we let groups of eight start with the same notebook. We combined their updates in a fixed order, so the order of the updates was independent of how quickly each game finished.
+The dashed arrows in Figure~2 show the path that runs only during practice. After each game, the rule writer reviewed the task, the planner's goals, and the actor's moves, and updated the rulebook. To run several games at once, we started groups of 8 games with the same rulebook. We combined their updates in a fixed order, so the result did not depend on how quickly each game finished.
 
-\subsection{What was worth saving?}
-Consider two lessons from the cloth game. Opening a closed cabinet before putting something inside is useful wherever the agent goes. Looking in the tub first is a hunch. A third detail, the number in \emph{cloth 2}, is useful only until the game ends. We removed instance numbers and checked that commands in a proposed tip had been accepted at least once in the successful game it came from.
+\subsection{Deciding what to save}
+Consider 2 lessons from the cloth game. Opening a closed cabinet before putting something inside is useful wherever the agent goes. Looking in the tub first is a hunch. A third detail, the number in ``cloth 2,'' is useful only until the game ends. We removed instance numbers and checked that commands in a proposed tip had been accepted at least once in the successful game it came from.
 
-We also added a check for steps that appeared to belong to a different kind of task. For example, an early cooling recipe included the instruction to clean the object in the sink. The check recognized \emph{clean} as an action associated with cleaning tasks, so it asked the rule writer to remove that step. The writer got one chance to revise the rule; if the revised version still included an action from another task category, we rejected it.
+We also added a check for steps that appeared to belong to a different kind of task. For example, an early cooling recipe included the instruction to clean the object in the sink. The check recognized ``clean'' as an action associated with cleaning tasks, so it asked the rule writer to remove that step. The writer got one chance to revise the rule; if the revised version still included an action from another task category, we rejected it.
 
-This was a simple word and task-category check, not a test of physical effects. It could not tell whether washing an object with cold water might also cool it. So the example shows how we tried to catch recipes that mixed task procedures, but it does not establish that the sink step could never help with cooling.
+The check only matched words and task categories. It could not tell whether washing an object with cold water might also cool it, so the example shows how we tried to catch recipes that mixed task procedures, but it does not show that the sink step could never help with cooling.
 
-\subsection{What could a loss teach us?}
-Drawing on Reflexion~\cite{reflexion} and ExpeL~\cite{expel}, we let the agent briefly describe what went wrong and retry a failed practice game up to three times. It could read its existing notes during retries. We waited until the attempts were over to write anything down.
+\subsection{Learning from losses}
+Drawing on Reflexion~\cite{reflexion}, in which an agent writes a short reflection after a failure and tries again, and on ExpeL~\cite{expel}, we let the agent briefly describe what went wrong and retry a failed practice game up to 3 times. It could read its existing tips during retries. We waited until the attempts were over to write anything down.
 
-If a retry worked, the writer could compare it with the failure. If every attempt failed, a guess could go into a private note for the writer. The planner couldn't see those notes. Otherwise, the next agent might follow a confident instruction that nobody had managed to carry out.
+If a retry worked, the writer could compare it with the failure. If every attempt failed, a guess could go into a private note for the writer, which the planner could not see. This kept the next agent from following a confident instruction that nobody had managed to carry out.
 
-\subsection{Who checked the advice?}
-We first asked the model to grade each tip after a game. That gave it an easy shortcut. If the game went well, it tended to say the agent had followed the advice. We checked its judgments against labeled examples, including 18 cases where following a tip had caused trouble.
+\subsection{Checking whether a tip helped}
+The rule writer needs to know which tips helped and which hurt. We first asked the model to act as a judge and grade each tip after a game, but that gave it an easy shortcut: if the game went well, it tended to say the agent had followed the advice. We tested 3 methods against labeled examples, including 18 cases where following a tip had caused trouble: the first judge, a judge with rewritten instructions, and a check of the moves.
 
 \begin{figure}[H]
 \centering
@@ -212,15 +251,16 @@ We first asked the model to grade each tip after a game. That gave it an easy sh
     \ifnum\i>\wins \fill[grid] (\i,\y) circle (3pt);
     \else \fill[teal] (\i,\y) circle (3pt);\fi}
   \node[anchor=west,value] at (18.6,\y) {\wins/18};}
+ \node[tick,anchor=north] at (9.5,.45) {Harmful uses flagged (one dot per case, 18 cases)};
+ \node[tick,rotate=90] at (-8.8,2) {Checking method};
 \end{tikzpicture}
-\caption{Harmful uses caught on the same 18 cases. Dark dots count cases flagged by each method.}
+\caption{Harmful uses caught by each method on the same 18 cases. Dark dots count cases flagged; with only 18 cases, differences of 1 or 2 are not meaningful.}
 \end{figure}
 
-The judge caught two of the 18 cases. With revised instructions, it caught none. We had better luck asking which tips the plan followed \emph{before} revealing the outcome, then checking the moves for repeated rejections, loops and fruitless searches.
+The first judge caught 2 of the 18 cases, and the judge with rewritten instructions caught none. The third method worked better. A separate step, the citer, marked which tips the plan followed before the outcome was revealed. We then checked the action trace (the log of commands and replies) for repeated rejections, loops, and fruitless searches.
 
-That caught 15 cases but also flagged seven of 37 harmless uses. We therefore tracked use before the outcome was known and checked the action trace afterward. A harmful use scored $-1$; a win or a successful recommended search scored $+1$; other uses scored $0$. The editable book changed a rule only after at least six uses and an adjusted score of $-0.4$ or lower. A rule shown at least 16 times but followed in fewer than 20\% of those games could also be retired as unused. Figure~\ref{fig:advice-checking-loop} shows how these checks led to keeping, revising or retiring advice.
+This caught 15 of the 18 harmful cases but also flagged 7 of 37 harmless uses. We kept it as the harm check. A harmful use scored $-1$; a win or a successful recommended search scored $+1$; other uses scored $0$. The adjusted score of a tip is its summed score divided by its number of uses plus 2. The edited rulebook (E) changed a tip only after at least 6 uses and an adjusted score of $-0.4$ or lower. Tips that describe an action to avoid (anti-patterns) were retired rather than revised. A tip shown at least 16 times but followed in fewer than 20\% of those games could also be retired as unused. Figure~\ref{fig:advice-checking-loop} summarizes the procedure.
 
-\clearpage
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
@@ -229,54 +269,50 @@ That caught 15 cases but also flagged seven of 37 harmless uses. We therefore tr
   decision/.style={draw=muted,rounded corners,fill=blue!12,align=center,
     text width=6.4cm,minimum height=.8cm,font=\small,inner sep=5pt},
   branch/.style={draw=muted,rounded corners,fill=teal!8,align=center,
-    text width=5.4cm,minimum height=1.05cm,font=\scriptsize,inner sep=5pt},
+    text width=6.0cm,minimum height=1.05cm,font=\footnotesize,inner sep=5pt},
   gate/.style={draw=muted,rounded corners,fill=rust!8,align=center,
-    text width=5.7cm,minimum height=1.8cm,font=\scriptsize,inner sep=5pt},
+    text width=6.9cm,minimum height=1.8cm,font=\footnotesize,inner sep=5pt},
   arrow/.style={-{Stealth},semithick,draw=ink}
 ]
-\node[process] (cite) at (0,7.2) {After each plan, before the outcome: a separate citer marks which tips the plan follows.};
-\node[process] (harm) at (0,5.8) {After the game, check each cited tip against the trace for two or more rejected prescribed commands, a prescribed command repeated three times, or a recommended search that misses the object.};
-\node[process] (score) at (0,4.25) {Score a cited tip: $-1$ if harmful; otherwise $+1$ if the task is won or the object is found where advised; otherwise $0$.};
-\node[decision] (book) at (0,2.8) {Can this rulebook change existing tips?};
-\node[branch] (append) at (-3.35,.95) {Keep-all book: record the evidence, but leave existing tips unchanged.};
-\node[gate] (manage) at (3.35,.95) {Editable book: a tip is bad after at least 6 uses and $m=\mathrm{score}/(\mathrm{uses}+2)\leq -0.4$. Revise only if fewer than 2 revisions have been made and it is not an Anti-Pattern; otherwise retire it. If shown at least 16 times but followed in under 20\%, retire it as unused. Otherwise keep it.};
-\node[branch] (trial) at (3.35,-1.65) {A bad tip that is eligible for revision gets one proposed rewrite. It must pass the rule and command checks, then be replayed on up to 3 stored tasks.};
-\node[branch] (result) at (3.35,-3.35) {Replace the tip and reset its evidence only if the plan follows it in at least one replay and none shows harm. Otherwise retire it.};
+\node[process] (cite) at (0,5.6) {1. Note which tips the plan used};
+\node[process] (harm) at (0,4.3) {2. Check the game's moves for signs a tip caused harm};
+\node[process] (score) at (0,3.0) {3. Score each used tip: harmful, helpful or neutral};
+\node[decision] (book) at (0,1.7) {Can the rulebook change tips?};
+\node[branch] (append) at (-3.7,-.2) {E$-$: keep the tip as it is};
+\node[branch] (manage) at (3.7,-.2) {E: keep, revise or retire the tip based on its score};
 \draw[arrow] (cite) -- (harm);
 \draw[arrow] (harm) -- (score);
 \draw[arrow] (score) -- (book);
-\draw[arrow] (book.south west) -- node[left,font=\scriptsize,fill=white,inner sep=1pt] {No} (append.north);
-\draw[arrow] (book.south east) -- node[right,font=\scriptsize,fill=white,inner sep=1pt] {Yes} (manage.north);
-\draw[arrow] (manage.south) -- node[right,font=\scriptsize,fill=white,inner sep=1pt] {bad and eligible} (trial.north);
-\draw[arrow] (trial) -- (result);
-\end{tikzpicture}
-\caption{How advice is checked and maintained during practice. Both conditions record evidence; only the editable rulebook changes existing tips.}
+\draw[arrow] (book.south west) -- node[left,font=\footnotesize,fill=white,inner sep=1pt] {No} (append.north);
+\draw[arrow] (book.south east) -- node[right,font=\footnotesize,fill=white,inner sep=1pt] {Yes} (manage.north);\end{tikzpicture}
+\caption{How tips are checked during practice. Both rulebook types record the evidence; only the edited rulebook (E) changes existing tips. The exact thresholds are given in the text.}
 \label{fig:advice-checking-loop}
 \end{figure}
-\clearpage
 \section{Setting up the comparison}
-We started the final study with empty notebooks. All four versions had the same model, planner, actor and 30-move limit. Even the agent with no notebook could remember what it had just seen during a game. The difference was what survived from one chore to the next.
+We started the final study with empty rulebooks. All 4 versions had the same model, planner, actor, and 30-move limit. Even the agent with no memory could remember what it had just seen during a game. The difference was what survived from one task to the next.
 
 \begin{table}[H]
 \centering
-\caption{The four versions of the agent. The two manuals used the same rule writer.}
 \begin{tabularx}{\linewidth}{@{}llL@{}}
 \toprule
  & Memory & What the agent could look up \\
 \midrule
 C & None & It started each game fresh.\\
-D & Saved examples & The actor could read up to three similar games it had won on the first try.\\
-E$-$ & Keep-all rules & The same eight-tip limit applied. Once a rule went into this book, it stayed as written.\\
-E & Edited rules & The planner and actor could read up to eight relevant tips from the edited manual.\\
+D & Saved examples & The actor could read up to 3 similar games it had won on the first try.\\
+E$-$ & Keep-all rules (append-only) & The planner and actor could read up to 8 relevant tips. Once a tip went into this book, it stayed as written.\\
+E & Edited rules & The same 8-tip limit applied. Tips that proved harmful or unused could be revised or retired.\\
 \bottomrule
 \end{tabularx}
+\caption{The 4 versions of the agent. The 2 rulebook versions used the same rule writer.}
 \end{table}
 
-The first two rows test the value of a worked example. The last two isolate a different question. Once the agent can write tips, does editing them help?
+Rows C and D test whether saved example games help. Rows E$-$ and E test whether editing helps once the agent can write tips.
+
+Both kinds of memory are retrieved once, at the start of a game, using a sentence-embedding model that scores how similar 2 pieces of text are. For D, every practice game that the agent won on its first try is saved in full (its goal, plans, moves, and the simulator's replies), and the 3 saved games whose goals are most similar to the new task are shown to the actor as worked examples. The pool grows as practice proceeds and holds only first-try wins. For E and E$-$, the memory component first takes the recipe for the task's type, then ranks the remaining tips that apply to that type, or to all types, and shows the top 8 to both the planner and the actor. A tip's score combines how similar the new goal is to the tasks the tip was written from or helped win, how similar the goal is to the tip's text, and a small adjustment for how well the tip has worked so far, and 1 of the 8 slots is kept for a rarely shown tip so that new tips can collect evidence.
 
 
-\subsection{Building the notebooks}
-Our computing budget allowed one collection of examples and two books of each kind. Each pair of writers played the same 300 games in the same order. We shuffled the order for the second pair so different early experiences could shape the recipes.
+\subsection{Building the rulebooks}
+Our computing budget allowed one collection of examples and 2 rulebooks of each kind, called replicates. All 4 rulebooks (2 keep-all, 2 edited) were built over 300 practice games. The first replicate of each kind saw the games in one order, and the second saw them in a shuffled order, so that different early experiences could shape the recipes. The replicates also give error bounds on the comparison.
 
 \begin{figure}[H]
 \centering
@@ -284,9 +320,9 @@ Our computing budget allowed one collection of examples and two books of each ki
  stage/.style={draw=muted,minimum width=3.95cm,minimum height=.75cm,inner sep=4pt}]
  \node at (0,1.04) {\textbf{Practice}};
  \node[stage] (d) at (0,0) {1 set of examples};
- \node[stage] (e) at (0,-1) {2 edited manuals};
- \node[stage] (m) at (0,-2) {2 keep-all manuals};
- \node at (5.1,1.04) {\textbf{Freeze each book}};
+ \node[stage] (e) at (0,-2) {2 edited (E) rulebooks};
+ \node[stage] (m) at (0,-1) {2 keep-all (E$-$) rulebooks};
+ \node at (5.1,1.04) {\textbf{Freeze each rulebook}};
  \node[stage] (freeze) at (5.1,-1) {Read the notes.\\One try per task.};
  \node at (10.2,1.04) {\textbf{Same tests for everyone}};
  \node[stage] (new) at (10.2,-.36) {134 tasks in new rooms};
@@ -294,76 +330,70 @@ Our computing budget allowed one collection of examples and two books of each ki
  \foreach \a in {d,e,m} \draw[->,semithick] (\a.east)--(freeze.west);
  \foreach \a in {new,old} \draw[->,semithick] (freeze.east)--(\a.west);
 \end{tikzpicture}
-\caption{Each notebook got 300 practice games. The agent with no notes went straight to the same tests. We kept 70 development tasks separate.}
+\caption{Each rulebook got 300 practice games, and the example set was collected over the same games. The agent with no memory went straight to the same tests. A separate set of development tasks, used only for design decisions, was excluded from both tests.}
 \end{figure}
 
-Only the rule writers learned from retries. That gave them more practice than the example collector, and cost extra. A retry win could inspire a tip but never counted as a first-try success.
+Only the rule writers learned from retries. That gave them more practice than the example collector, at extra compute cost. A retry win could inspire a tip but never counted as a first-try success.
 
-\subsection{What counted as a fair test?}
-We froze the notebooks so that winning the first test game couldn't make the second one easier. Each version got the same tasks in the same order. The simulator had to confirm the entire chore. Heating the mug earned no partial credit if it never reached the cabinet.
+\subsection{Freezing and scoring}
+We froze the rulebooks so that winning the first test game couldn't make the second one easier. Each version got the same tasks in the same order. The simulator had to confirm the entire task, so heating the mug earned no partial credit if it never reached the cabinet.
 
-Our main test used unfamiliar rooms. Each edited book tried all 134 tasks once, giving 268 attempts at 134 distinct problems. The keep-all books got the same treatment. We also tested each notebook on 70 fresh tasks in familiar rooms.
+Our main test used 134 tasks in unfamiliar rooms. Each of the 2 edited rulebooks tried all 134 tasks once, giving 268 attempts at 134 distinct problems, and the 2 keep-all rulebooks got the same treatment. We also tested each rulebook on 70 fresh tasks in familiar rooms.
 
 \section{Results}
-\subsection{How often did the agent finish?}
-In unfamiliar rooms, the agent solved 70 of 134 chores on its own. With examples it solved 82. With the two edited manuals it solved 98 and 90, an average of 94. That's 24 more chores than it managed with a blank notebook.
-
-The legend entries were too close, and the paired value labels landed almost on top of each other. This version stacks the legend and puts each percentage inside its bar:
+\subsection{Overall success}
+Notes helped substantially in unfamiliar rooms, and the 2 kinds of rulebook helped about equally. With no memory (C) the agent solved 70 of 134 chores (52.2\%). With saved examples (D) it solved 82 (61.2\%). With the keep-all books (E$-$) it solved 96 and 93, and with the edited books (E) 98 and 90, so both rulebooks averaged about 94 chores (70\%), 24 more than C. Resampling the tasks gives a 95\% interval for E minus C of about 10 to 26 points and for E minus D of about 1 to 17 points, so the gain over no memory is clear and the gain over examples is real but smaller. E and E$-$ differ by only $-0.4$ points.
 
 \begin{figure}[H]
 \centering
-\begin{tikzpicture}[x=.072cm,y=.85cm]
-
-% Legend
-\fill[blue] (0,5.45) rectangle (3,5.62);
-\node[anchor=west,tick] at (5,5.535) {Unfamiliar rooms (134 tasks)};
-\fill[rust] (0,5.05) rectangle (3,5.22);
-\node[anchor=west,tick] at (5,5.135) {Familiar rooms (70 tasks)};
-
-% Percentage axis
+\begin{tikzpicture}[x=.075cm,y=1.05cm]
+% legend
+\fill[blue] (0,5.55) rectangle (4,5.85);
+\node[anchor=west,tick] at (6,5.7) {Unfamiliar rooms (134 tasks)};
+\fill[rust] (0,5.05) rectangle (4,5.35);
+\node[anchor=west,tick] at (6,5.2) {Familiar rooms (70 tasks)};
+% grid and x axis
 \foreach \v in {0,20,40,60,80,100}{
-  \draw[grid] (\v,.55)--(\v,4.65);
-  \node[anchor=north,tick] at (\v,.45) {\v\%};
+  \draw[grid] (\v,.55)--(\v,4.75);
+  \node[anchor=north,tick] at (\v,.5) {\v\%};
 }
-
-% Paired bars
+\node[anchor=north,tick] at (50,.05) {First-try success rate (\%)};
+\node[tick,rotate=90] at (-36,2.65) {Agent version};
+% grouped bars: unfamiliar on top, familiar underneath
 \foreach \y/\label/\unfamiliar/\familiar in {
-  4.15/No memory/52.2/57.1,
-  3.05/Saved examples/61.2/65.7,
-  1.95/Edited rules/70.1/70.7,
-  0.85/Keep-all rules/70.5/68.6
+  4.2/C No memory/52.2/57.1,
+  3.2/D Examples/61.2/65.7,
+  2.2/E$-$ Keep-all/70.5/68.6,
+  1.2/E Edited/70.1/70.7
 }{
-  \node[anchor=east,value] at (-7,\y) {\label};
-
-  \fill[blue] (0,{\y+0.32}) rectangle (\unfamiliar,{\y+0.16});
-  \fill[rust] (0,{\y-0.16}) rectangle (\familiar,{\y-0.32});
-
-  \node[anchor=east,font=\scriptsize\sffamily\bfseries,text=white]
-    at ({\unfamiliar-1.2},{\y+0.24}) {\unfamiliar\%};
-  \node[anchor=east,font=\scriptsize\sffamily\bfseries,text=white]
-    at ({\familiar-1.2},{\y-0.24}) {\familiar\%};
+  \node[anchor=east,value] at (-2,\y) {\label};
+  \fill[blue] (0,{\y+.03}) rectangle (\unfamiliar,{\y+.37});
+  \fill[rust] (0,{\y-.37}) rectangle (\familiar,{\y-.03});
+  \node[anchor=west,font=\sffamily\small\bfseries,text=blue] at ({\unfamiliar+1},{\y+.2}) {\unfamiliar\%};
+  \node[anchor=west,font=\sffamily\small\bfseries,text=rust] at ({\familiar+1},{\y-.2}) {\familiar\%};
 }
-
 \end{tikzpicture}
-\caption{First-try success by memory condition and room familiarity. Rulebook bars average two runs; no-memory and saved-example bars each show one run.}
+\caption{First-try success by memory condition and room familiarity. Rulebook bars average the 2 rulebooks of each kind; the no-memory and saved-example bars each show one agent.}
 \end{figure}
 
 
-In both panels, examples improved on starting fresh, and both manuals scored higher still. The edited manual gained nine percentage points over examples in unfamiliar rooms and five in familiar rooms.
+In both settings, examples improved on starting fresh, and both kinds of rulebook scored higher still. The edited rulebook gained 9 percentage points over examples in unfamiliar rooms and 5 in familiar rooms.
 
-Between the two manuals the lead changed hands. In new rooms the edited books won 188 of 268 attempts and the keep-all books won 189. In familiar rooms the edited books won 99 of 140 and the keep-all books won 96.
+Between the 2 kinds of rulebook the lead changed hands. In new rooms the keep-all books (E$-$) won 189 of 268 attempts and the edited books (E) won 188. In familiar rooms the keep-all books won 96 of 140 and the edited books won 99.
 
-\subsection{Which chores made the difference?}
-Figure~\ref{fig:chore-differences} compares edited rules with no notes in new rooms. Bars to the right favor the manual. Bars to the left favor the agent working on its own.
+\subsection{Gains by chore type}
+Heating accounts for about 60\% of the gain from notes: the edited rulebooks (E) solved 17.5 of 23 heating tasks on average versus 3 with no memory (C), a gain of 63 points, while cooling and lamp tasks came out slightly lower (5 and 6 points). Figure~\ref{fig:chore-differences} shows every chore type in new rooms. Bars to the right favor the edited rulebook, and bars to the left favor the agent with no memory.
 
-\begin{figure}[H]
+\begin{figure}[!ht]
 \centering
 \begin{tikzpicture}[x=0.119cm,y=0.68cm]
-  \foreach \v in {-10,0,20,40,60}{
+  \foreach \v in {-10,0,10,20,30,40,50,60}{
     \draw[grid] (\v,0.57)--(\v,6.37);
     \node[anchor=north,tick] at (\v,0.55) {\v};}
   \draw[muted,thick] (0,0.57)--(0,6.37);
-  \foreach \y/\name/\d in {6/Heat and place/63,5/Clean and place/23,4/Put away two/18,3/Pick and place/6,2/Cool and place/-5,1/Use a lamp/-6}{
+  \node[anchor=north,tick] at (25,-0.35) {Change in success rate vs.\ no memory (percentage points)};
+  \node[tick,rotate=90] at (-44,3.5) {Chore type};
+  \foreach \y/\name/\d in {6/Heating/63,5/Cleaning/23,4/Putting away two/18,3/Putting away one/6,2/Cooling/-5,1/Lamp (examine)/-6}{
     \node[anchor=east] at (-12,\y) {\name};
     \ifnum\d>0
       \fill[teal] (0,{\y-0.17}) rectangle (\d,{\y+0.17});
@@ -373,17 +403,17 @@ Figure~\ref{fig:chore-differences} compares edited rules with no notes in new ro
       \node[value,anchor=west,fill=white] at (0,\y) {$\d$};
     \fi}
 \end{tikzpicture}
-\caption{Change in success rate with edited rules compared with no memory, in percentage points. Each row covers 17--31 unfamiliar-room tasks. Values are rounded.}
+\caption{Change in success rate of the edited rulebooks (E) compared with no memory (C), in percentage points. Each row covers 17--31 unfamiliar-room tasks. Values are rounded.}
 \label{fig:chore-differences}
 \end{figure}
 
-Remember the mug? Without notes the agent solved three of the 23 heating tasks. With the edited manuals it solved 19 and 16. That's an average of 17.5, or 14.5 extra wins. Heating alone accounts for more than half of the 24 extra wins we saw overall.
+Without notes the agent solved 3 of the 23 heating tasks. With the edited rulebooks it solved 19 and 16, an average of 17.5, or 14.5 extra wins. That is about 60\% of the 24 extra wins overall.
 
-Cooling was already at 18 wins out of 21 without notes. The edited books averaged 17. On such a small set, one lost game accounts for the entire five-point dip.
+Cooling was already at 18 wins out of 21 without notes. The edited rulebooks averaged 17. On such a small set, one lost game accounts for the entire 5-point dip.
 
 
-\subsection{Can the same score hide different behavior?}
-We opened the two keep-all books to see what each had learned. Each book had one recipe for heating things and one for using a lamp. Once written, those recipes stayed in the book.
+\subsection{Same score, different rulebooks}
+Equal scores hid opposite strengths. Both keep-all books (E$-$) won 26 of the 41 heating and lamp tasks in new rooms, but the first won 17 heating and 9 lamp tasks while the second won 9 heating and 17 lamp tasks. These 2 chores showed the clearest reversal across the books. We opened the books to see what each had learned. Each book had one recipe for heating things and one for using a lamp. Once written, those recipes stayed in the book.
 
 \begin{figure}[H]
 \centering
@@ -395,39 +425,46 @@ We opened the two keep-all books to see what each had learned. Each book had one
    \node[white,text=white] at (\a/2,\y) {\a\ heat};
    \node[text=white] at ({(\a+26)/2},\y) {\b\ lamp};
    \node[anchor=west,value] at (26.3,\y) {26/41};}
+ \foreach \v in {0,5,10,15,20,25}{\draw[grid] (\v,.45)--(\v,.5); \node[anchor=north,tick] at (\v,.45) {\v};}
+ \node[anchor=north,tick] at (13,-.2) {Tasks won in new rooms (heating + lamp)};
+ \node[tick,rotate=90] at (-8.3,1.5) {Keep-all book};
 \end{tikzpicture}
-\caption{Two keep-all books, same total. The eight-win swing on 23 heating tasks exactly canceled out on 18 lamp tasks in unfamiliar rooms.}
+\caption{The 2 keep-all books, same total. In unfamiliar rooms the first book won 8 more of the 23 heating tasks, and the second won 8 more of the 18 lamp tasks.}
 \end{figure}
 
-The first book won 17 heating tasks and nine lamp tasks. The second did exactly the reverse. These two chores showed the clearest reversal across the books.
+
 
 \begin{table}[H]
 \centering
-\caption{What the two keep-all books suggested. We shortened the actual recipes to highlight where they differed.}
 \begin{tabularx}{\linewidth}{@{}lLL@{}}
 \toprule
  & First book & Second book\\
 \midrule
 Heat & Take the object and heat it with the microwave. & Move the object into the appliance, heat it, then take it back.\\
-Use a lamp & Put the object on the shelf with the lamp. Use the lamp and examine the shelf. & Pick up the object, use the light and examine the object.\\
+Use a lamp & Put the object on the shelf with the lamp. Use the lamp and examine the shelf. & Pick up the object, use the light, and examine the object.\\
 \bottomrule
 \end{tabularx}
+\caption{What the 2 keep-all books suggested. We shortened the actual recipes to highlight where they differed.}
 \end{table}
 
-The second heating recipe sounds reasonable. In the game, though, the heating command expects the agent to be holding the object. Putting it down first can make the command fail. The first book had its own peculiar idea about lamps. The job was to examine the object, and here it was examining the furniture.
+The second book's heating recipe sounds reasonable. In the game, though, the heating command expects the agent to be holding the object, so putting it down first can make the command fail. The first book's lamp recipe has the agent examine the shelf, when the task is to examine the object. Each book therefore has one flawed recipe, in a different chore.
 
-The recipes suggest an explanation for the split. The books also differed in dozens of other tips, so we cannot put an exact price on any one sentence.
+These recipes plausibly explain the split. The books also differed in dozens of other tips (Section~6.4 gives their sizes), so we cannot put an exact price on any one sentence.
 
-\subsection{What did editing buy us?}
+This split raises a question we did not answer: why do 2 rulebooks built by the same procedure differ so much? Candidate causes are the order of the practice tasks and the randomness of the rule-writing model. Separating them, and testing whether combining rulebooks built from different seeds (or different task orders) gives more even coverage, are future work (Section~7.2).
+
+\subsection{Effect of editing on rulebook size}
+Editing kept the rulebook small. After 300 practice games the edited books (E) held 26 and 34 visible rules (the tips the planner and actor can be shown, excluding private notes), against 159 and 170 for the keep-all books (E$-$), about one fifth the size. The edited books grew quickly for roughly 100 games (to 25 and 27 rules) and then levelled off, while the keep-all books added 17 to 34 rules in every 50 games and never levelled off.
+
 \begin{figure}[H]
 \centering
-{\small\textcolor{teal}{$\bullet$}\enspace Edited rules\qquad
-\textcolor{rust}{$\blacksquare$}\enspace Keep-all rules\par}
+{\small\textcolor{rust}{$\blacksquare$}\enspace E$-$ Keep-all rules\qquad
+\textcolor{teal}{$\bullet$}\enspace E Edited rules\par}
 \begin{tikzpicture}[x=0.017cm,y=0.018cm]
-\growthpanel{Practice run 1}
+\growthpanel{Replicate 1}
   {(0,0) (50,16) (100,25) (150,21) (200,21) (250,24) (300,26)}
   {(0,0) (50,40) (100,62) (150,89) (200,111) (250,136) (300,159)}{26}{159}{0cm}
-\growthpanel{Practice run 2}
+\growthpanel{Replicate 2}
   {(0,0) (50,17) (100,27) (150,26) (200,27) (250,27) (300,34)}
   {(0,0) (50,39) (100,73) (150,101) (200,118) (250,141) (300,170)}{34}{170}{6.65cm}
 \node[anchor=north,font=\sffamily\small,text=muted]
@@ -435,16 +472,19 @@ The recipes suggest an explanation for the split. The books also differed in doz
 \node[rotate=90,font=\sffamily\small,text=muted]
   at (-70,100) {Number of visible rules};
 \end{tikzpicture}
-\caption{Visible rules by practice game. Each panel follows a different pair of books.}
+\caption{Visible rules by practice game. Each panel shows one replicate: one edited and one keep-all rulebook.}
 \label{fig:rule-growth}
 \end{figure}
 
-By game 100, the edited books held 25 and 27 visible rules. Their growth then slowed sharply: over the next 200 games, one gained just one rule net and the other gained seven, including a late rise in its final 50 games. The keep-all books continued climbing. After their first 50 games, they added between 17 and 34 rules in every 50-game interval, ending at 159 and 170. The contrast is clear: the edited books grew quickly at first, then stayed within a much smaller range, while the keep-all books expanded at a roughly steady, nearly linear pace.
+By game 100, the edited books held 25 and 27 visible rules. Their growth then slowed sharply: over the next 200 games, one gained just 1 rule net and the other gained 7, including a late rise in its final 50 games. The keep-all books continued climbing. After their first 50 games, they added between 17 and 34 rules in every 50-game interval, ending at 159 and 170.
 
-All four books started with the same six recipes. Much of the later difference came from correction rules: the edited books held 16 and 20, compared with 96 and 107 in the keep-all books. By game 300, the edited books were about one-sixth and one-fifth the size of their keep-all counterparts. This shows that editing sharply limited library growth. The graph alone cannot tell us why growth slowed or whether the agent had become more competent; the later performance results test whether the smaller libraries helped.
+All 4 books started with the same 6 recipes. Much of the later difference came from correction rules, tips written after a failed attempt was corrected by a retry (Section~4.2): the edited books held 16 and 20, compared with 96 and 107 in the keep-all books. By game 300, the edited books were about one-sixth and one-fifth the size of their keep-all counterparts. Editing therefore sharply limited rulebook growth. The graph alone cannot tell us why growth slowed or whether the agent had become more competent; Section~6.5 tests whether the smaller rulebooks still improved.
 
-\subsection{Did more practice help?}
-Figure~\ref{fig:rule-growth} shows that the edited books’ visible counts changed little after game 100. To see whether their task performance still improved, we froze copies after 100, 150, 200 and 300 practice games and tested each on the same 80 chores: 40 in new rooms and 40 in familiar ones. Keeping the tasks fixed lets us compare performance without changes in task difficulty.
+\subsection{Continued learning and rule turnover}
+Measured success kept rising while the edited rulebooks' rule totals changed little, and the edited rulebooks replaced some advice but kept most of it. On a fixed 80-task test the edited rulebooks rose from 58\% to 70\% between game 100 and game 300, while their rule totals grew by only 5 and 6 rules. Between game 112 and game 300 they retired 29\% and 36\% of their rules, yet 72\% to 86\% of the advice shown to the agent still came from the older core, the rules present at game 112 and kept to game 300.
+
+\subsubsection{Accuracy over practice}
+Figure~\ref{fig:rule-growth} shows that the edited books’ visible counts changed little after game 100. To see whether their task performance still improved, we froze copies after 100, 150, 200, and 300 practice games and tested each on the same 80 tasks, 40 in unfamiliar rooms and 40 in familiar ones. Keeping the tasks fixed removes changes in task difficulty from the comparison.
 
 \begin{figure}[H]
 \centering
@@ -452,67 +492,148 @@ Figure~\ref{fig:rule-growth} shows that the edited books’ visible counts chang
  \foreach \v in {0,50,100}{
   \draw[grid] (0,\v)--(12,\v);
   \node[anchor=east,tick] at (0,\v) {\v\%};}
- \foreach \x/\games/\a/\b in {1.5/100/58/59,4.5/150/61/59,7.5/200/64/64,10.5/300/70/67}{
-  \fill[teal] (\x-1,0) rectangle (\x-.07,\a);
-  \fill[rust] (\x+.07,0) rectangle (\x+1,\b);
+ \foreach \x/\games/\a/\b in {1.5/100/59/58,4.5/150/59/61,7.5/200/64/64,10.5/300/67/70}{
+  \fill[rust] (\x-1,0) rectangle (\x-.07,\a);
+  \fill[teal] (\x+.07,0) rectangle (\x+1,\b);
   \node[anchor=south,value] at (\x-.53,\a) {\a};
   \node[anchor=south,value] at (\x+.53,\b) {\b};
   \node[anchor=north] at (\x,-2) {\games\ games};}
- \node[text=teal] at (3,91) {\textbf{Edited (left)}};
- \node[text=rust] at (9,91) {\textbf{Keep-all (right)}};
+
+
+ \node[anchor=north,tick] at (6,-14) {Practice games before the book was frozen};
+ \node[tick,rotate=90] at (-1.6,50) {Success on 80 tasks (\%)};
+ \node[text=rust] at (3,91) {\textbf{E$-$ Keep-all (left)}};
+ \node[text=teal] at (9,91) {\textbf{E Edited (right)}};
 \end{tikzpicture}
-\caption{Success on 80 tasks by practice length, averaged over two books per method.}
+\caption{Success on 80 tasks (40 unfamiliar, 40 familiar) by practice length, averaged over the 2 rulebooks of each kind.}
 \label{fig:practice-length}
 \end{figure}
 
-Both methods improved on this fixed test. The edited books rose from about 58\% to 70\%, an average of 46 to 56 chores completed. The keep-all books rose from about 59\% to 67\%. Both finished ahead of the example collection, which scored 61\% on these same chores after 300 practice games. So measured performance continued to improve even as the edited books’ total rule counts changed little.
+Both methods improved on this fixed test. The edited rulebooks rose from about 58\% to 70\%, an average of 46 to 56 tasks completed, and the keep-all rulebooks rose from about 59\% to 67\%. Both finished ahead of the example agent, which scored 61\% on these same tasks. Measured performance therefore continued to improve even as the edited rulebooks' rule totals changed little.
 
-The saved library snapshots show that the edited books’ contents were changing too. Across the recorded snapshots from 112 to 300 practice games, the first edited book gained 16 visible rule IDs and 11 earlier IDs disappeared; its count rose from 21 to 26. The second gained 17 IDs and lost 11, rising from 28 to 34. No surviving rule’s text changed between these snapshots. The nearly flat totals therefore hid turnover through new and disappearing tips, rather than repeated rewrites of the same rules. There were many additions, though these results do not tell us which ones drove the performance gains.
 
-The averages also conceal a split between the two edited books. From game 200 to game 300, one slipped from 55 wins to 52, while the other climbed from 48 to 60. The overall rise does not mean every book improved, and this test cannot isolate how much any particular rule contributed.
-
-\subsection{What did it cost to use the notes?}
-A saved game can run to dozens of commands and replies. Three of those games make quite a preamble to a request to heat a mug. We wanted to know whether the agent saved enough moves to make up for all that reading.
-
-A \emph{call} is one request to the model. A \emph{token} is a small piece of text. Generating text is relatively expensive, so we counted each token the model wrote as four times the work of reading one. That gives a rough measure of computing cost across games.
-
-\begin{table}[H]
+\subsubsection{Rule growth, retirement, and age}
+\begin{figure}[H]
 \centering
-\caption{Average work per test task in new rooms. Practice, retries and editing are excluded.}
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
-\toprule
- & No memory & Examples & Edited & Keep-all\\
-\midrule
-Model calls & 22.5 & 20.7 & 18.6 & 18.3\\
-Weighted tokens & 55,019 & 57,115 & 50,932 & 53,153\\
-\bottomrule
-\end{tabular*}
+\begin{tikzpicture}
+\turnpanel{(a) Rules in the book}{150}{50}{.0285}{(0,6) (37,11) (75,18) (112,21) (150,21) (187,21) (225,23) (262,25) (300,26)}{(0,6) (37,17) (75,22) (112,28) (150,26) (187,26) (225,26) (262,29) (300,34)}{(0,6) (37,27) (75,54) (112,72) (150,89) (187,104) (225,120) (262,140) (300,159)}{(0,6) (37,31) (75,57) (112,81) (150,101) (187,113) (225,126) (262,145) (300,170)}
+\node[tick] at (2.3,-.95) {Practice games};
+\begin{scope}[xshift=5.4cm]
+\turnpanel{(b) Rules retired so far}{20}{5}{.21}{(37,0) (75,1) (112,6) (150,7) (187,9) (225,11) (262,13) (300,17)}{(37,0) (75,3) (112,4) (150,9) (187,12) (225,13) (262,14) (300,15)}{(37,0) (300,0)}{(37,0) (300,0)}
+\node[tick] at (2.3,-.95) {Practice games};
+\end{scope}
+\begin{scope}[xshift=10.8cm]
+\turnpanel{(c) Median age of rules}{250}{50}{.017}{(37,30) (75,62) (112,67) (150,112) (187,137) (225,169) (262,182) (300,212)}{(37,30) (75,52) (112,77) (150,116) (187,163) (225,201) (262,214) (300,230)}{(37,20) (75,39) (112,69) (150,90) (187,120) (225,130) (262,156) (300,175)}{(37,23) (75,40) (112,66) (150,90) (187,121) (225,142) (262,165) (300,180)}
+\node[tick] at (2.3,-.95) {Practice games};
+\end{scope}
+\begin{scope}[yshift=-6.6cm]
+\turnpanel{(d) Harm per 100 uses}{60}{20}{.07}{(37,37) (75,24.7) (112,26.2) (150,23.4) (187,19.5) (225,16.7) (262,15.5) (300,16.3)}{(37,53.3) (75,42) (112,31.1) (150,26.4) (187,22.9) (225,22.2) (262,21.1) (300,20)}{(37,40.4) (75,32.5) (112,31.2) (150,25.9) (187,23.8) (225,23.8) (262,22.7) (300,21.6)}{(37,56.4) (75,38.3) (112,35.9) (150,31.3) (187,30.8) (225,29.5) (262,27.4) (300,25.3)}
+\node[tick] at (2.3,-.95) {Practice games};
+\end{scope}
+\begin{scope}[xshift=5.4cm,yshift=-6.6cm]
+\barpanel{(e) Relative win rate by age}{1.5}{.5}{2.8}{0/1.07/0.77/{$<$75}/7/16,1/1.07/0.86/{75--150}/6/22,2/0.98/0.99/{150--225}/10/45,3/1.00/1.02/{225+}/27/80}
+\node[tick] at (2.2,-1.0) {Rule age at game 300 (games)};
+\end{scope}
+\begin{scope}[xshift=10.8cm,yshift=-6.6cm]
+\barpanel{(f) Relative win rate by uses}{1.5}{.5}{2.8}{0/0.89/0.80/{1--4}/5/79,1/1.02/1.02/{5--14}/10/45,2/1.00/1.04/{15--29}/19/26,3/1.00/1.00/{30+}/16/13}
+\node[tick] at (2.2,-1.0) {Times used by game 300};
+\end{scope}
+\draw[line width=1.6pt,draw=teal] (-.4,-8.5)--++(.8,0); \node[tick,anchor=west] at (.5,-8.5) {E replicate 1};
+\draw[line width=1.6pt,draw=teal,dashed] (3.4,-8.5)--++(.8,0); \node[tick,anchor=west] at (4.3,-8.5) {E replicate 2};
+\draw[line width=1.6pt,draw=rust] (7.2,-8.5)--++(.8,0); \node[tick,anchor=west] at (8.1,-8.5) {E\ensuremath{-} replicate 1};
+\draw[line width=1.6pt,draw=rust,dashed] (11.2,-8.5)--++(.8,0); \node[tick,anchor=west] at (12.1,-8.5) {E\ensuremath{-} replicate 2};
+\fill[teal] (.1,-9.15) rectangle (.45,-8.85); \node[tick,anchor=west] at (.55,-9.0) {E bars (both replicates pooled)};
+\fill[rust] (7.9,-9.15) rectangle (8.25,-8.85); \node[tick,anchor=west] at (8.35,-9.0) {E\ensuremath{-} bars (both replicates pooled)};
+\end{tikzpicture}
+\caption{How the rulebooks changed over practice. Lines have one point per checkpoint (every eighth of the 300 games), one line per rulebook. A tip is used when the agent follows it in a game. Top row: (a) rules in the book (starting from the 6 original recipes), (b) rules retired so far (the keep-all rulebooks retire none), and (c) the median age of the rules in the book. Bottom row: (d) harmful uses recorded per 100 uses, and the win rate in games where a rule was used, relative to the typical win rate for its task type within the same kind of rulebook (1.0 is typical), grouped by (e) the rule's age and (f) how often it was used, for rules in the book at game 300 that were used at least once. Relative win rates are observed wins divided by the wins expected from each rule's task type, pooled over rules, and cover practice games only. The small number above each bar is how many rules fall in that group (E in green, E$-$ in rust, both replicates together), so bars with few rules are less reliable.}
+\label{fig:turnover}
+\end{figure}
 
-\end{table}
+To check this, we saved a snapshot of every rulebook at 8 evenly spaced checkpoints, one after each eighth of the 300 practice games (after games 37, 75, 112, 150, 187, 225, 262, and 300; fractions of a game are rounded down). Figure~\ref{fig:turnover} follows the rule counts across all checkpoints. The edited rulebooks retire rules steadily and add new ones, so their totals grow slowly, while the keep-all rulebooks only add. Panel (a) shows 2 different growth patterns. The keep-all rulebooks grow roughly linearly, from 27 and 31 rules at game 37 to 159 and 170 at game 300, about half a rule per game with no sign of slowing. The edited rulebooks grow quickly at first and then flatten, from 21 and 28 rules at game 112 to 26 and 34 at game 300. If these trends continue, an edited rulebook should stay small and cheap to search and maintain, while a keep-all rulebook keeps growing, although we measured test-time cost only at game 300 (Section~6.6). Panel (b) shows why: the edited rulebooks retire rules steadily (17 and 15 by game 300) while the keep-all rulebooks retire none. Panel (c) shows that the median rule in a keep-all rulebook is younger (about 175 and 180 games) than in an edited one (about 212 and 230), because the keep-all rulebooks keep adding new rules to a fixed older core. Weighted by how often rules were shown, the average age is about 200 games in all 4 rulebooks, because the same few early rules are shown in a large share of games. The 6 original recipes alone received 31\% of the showings in one edited rulebook and 13\% in one keep-all rulebook.
 
-With saved examples the agent made almost two fewer calls per task than it did on its own, yet used more weighted tokens. Short tips were cheaper to consult. The edited version used about 6,200 fewer weighted tokens per test task than the example version. Writing tips, retrying games and testing edits also took calls. To work out the total cost per chore, we'd have to spread that upfront expense over all the tasks that reused the notes.
+\subsubsection{Harm and win rates}
+Harm is recorded only when a tip is used, and the edited rulebooks' tips are used more often (61\% of the times they are shown, against 37\% for the keep-all rulebooks), so panel (d) counts harmful uses per 100 uses. It falls in all 4 rulebooks as practice continues, from 37 to 56 per 100 at game 37 to 16 to 25 at game 300. At game 300 it is lower for the edited rulebooks (about 16 and 20) than for the keep-all rulebooks (about 22 and 25). The gap is modest, which fits the retirement rule, since an edited rulebook retires a tip only after at least 6 uses and a poor adjusted score (Section~4.3), so some harmful tips remain while evidence builds up.
 
-\section{Discussion}
-The microwave worked the same way in every kitchen. The last drawer that held a mug was a much less reliable guide to the next mug. Our early rule-updating system treated both discoveries as reasons to rewrite a recipe.
+Panels (e) and (f) compare win rates between rules. Raw win rates depend heavily on the task type. Among games where a rule was used, the win rate was 86\% for cleaning rules and 77\% for heating rules in the edited rulebooks, but 45\% for two-object rules and 44\% for cooling rules. We therefore divide each rule's observed wins by the wins expected for its task type in the same kind of rulebook, so 1.0 means typical. In the edited rulebooks the relative win rate is close to 1.0 at every age and every level of use (0.89 to 1.07), and the newest rules are, if anything, slightly better than the older ones (1.07 for rules under 150 games old against 0.98 to 1.00 for older ones). In the keep-all rulebooks, rules used only 1 to 4 times score 0.80, and rules under 150 games old score 0.77 to 0.86, while rules used 5 or more times or older than 150 games score about 1.0. The age trend therefore runs in opposite directions: new rules are slightly better than old ones in the edited rulebooks and worse in the keep-all rulebooks. The edited groups hold only 6 to 10 rules each in the younger buckets, so we treat this as suggestive, but it is consistent with retirement keeping weak new tips out of the edited rulebooks. Within the keep-all rulebooks, then, a rule that is not used much, or is new, is worse than average, and rules that are used a lot do not keep improving past about typical. Neither rulebook shows that a rule gets better the more it is used. The pattern is more likely selection. Retrieval ranks rules partly by their past usefulness, so rules that win get shown and used more, and the edited rulebooks retire poorly performing rules, so the low-performing tail that remains in the keep-all rulebooks is absent from the edited ones. About half of the keep-all rules (166 of 329) were never used at all, against 10 of 60 for the edited rulebooks. The 27 keep-all rules that apply to every task were used 168 times with a win rate of 53\%, lower than most task-specific rules. We have not tested this explanation, for example by comparing rules retired in the edited books with the weakest rules in the keep-all books.
 
-That distinction matters for a small model with 30 moves to spend. Even a perfect heating recipe is useless if the agent spends the whole game opening drawers. Giving it a way to record an instruction also gives it a way to repeat a mistake across many rooms.
+\subsubsection{Turnover since game 112}
+For turnover in more detail we use the game-112 checkpoint as a reference point, because it is the one closest to the 100-game test above, and we measured how much of the advice shown to the agent during games 113--300 came from rules added after game 112. (A tip counts as shown when it was among the 8 given to the agent at the start of a practice game.)
 
+
+
+The snapshots show 3 things. First, replacement was real but partial. Of the 21 and 28 rules in the edited books at game 112, they retired 6 and 10 (29\% and 36\%) by game 300 and added 11 and 16 new ones that were still present, so the slowly growing totals (26 and 34) hide turnover. Of the 16 retired rules, 13 concerned cooling, two-object, or lamp chores, and those chores also received most of the new rules (for example, the first book dropped 3 cooling rules and gained 4, and the second dropped 3 two-object rules and gained 6). Of the 16 retired rules, 7 had recorded harm; the others left without any, which fits the near-duplicate merges and unused-rule retirements in the practice logs, though we did not trace every rule. Second, editing meant retiring and adding, not rewriting. Across both edited books, only 1 rule was ever revised, before game 37, and no surviving rule's text changed after game 112. Third, new rules were a minority of what the agent read. The new rules made up 42\% and 47\% of the edited books at game 300 but supplied only 14\% and 28\% of the advice shown after game 112. The keep-all books show the same pattern more strongly: about half of their rules were added after game 112, yet those rules supplied 17--20\% of the showings, because the book had far more rules than the 8 slots could show.
+
+\subsubsection{Do a few new rules explain the gain?}
+A few new rules do not explain the gain, according to the snapshots. The edited books improved by about 12 points on the fixed 80 chores between game 100 and game 300 while most of the advice shown still came from older rules, and the keep-all books improved by about 8 points while adding about 88 rules each. So how much text was added does not track how much the agent improved. There are 2 other explanations, and we could not separate them from the replacement of old advice. One is that the ranking uses past usefulness, so accumulated evidence can change which 8 tips appear even when no rule changes. The other is chance: an 80-task score is noisy, and the 2 edited books moved in opposite directions between games 200 and 300 (described next). The clean test would be an ablation, which removes one part and re-tests: re-run the 80 tasks on the game-300 rulebooks with only the older rules, and with only the added rules. We did not run it (Section~\ref{sec:discussion}).
+
+\subsubsection{Differences between the 2 edited rulebooks}
+The averages also conceal a split between the 2 edited books. From game 200 to game 300, one slipped from 55 wins to 52, while the other climbed from 48 to 60. The overall rise does not mean every rulebook improved.
+
+\subsection{Cost of using the notes}
+Notes made games shorter but only modestly cheaper. A call is one request to the model, and a token is a small piece of text. We counted each token the model wrote as 4 times the work of reading one, an assumed weighting meant as a rough measure of computing cost. Model calls per test task fell from 22.5 (C) to 18.3 (E$-$) and 18.6 (E), but weighted tokens fell only from 55,019 to 53,153 (E$-$) and 50,932 (E, 7.4\% less), and reading 3 full example games (D) cost more than no memory at all (57,115). Saved examples are long, so the extra reading offsets the shorter games; short tips offset it better.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\foreach \pan/\title/\ymax/\ystep/\ys/\lab in {0/Model calls per task/25/5/.115/1,7.8/Weighted tokens per task (thousands)/60/20/.048/2}{
+ \begin{scope}[xshift=\pan cm,x=1cm,y=\ys cm]
+  \node[anchor=south west,value] at (-.2,\ymax*1.08) {\title};
+  \foreach \v in {0,\ystep,...,\ymax}{
+    \draw[grid] (0,\v)--(6.2,\v);
+    \node[anchor=east,tick] at (-.1,\v) {\v};}
+ \end{scope}}
+\begin{scope}[x=1cm,y=.115cm]
+ \foreach \x/\v/\c/\n in {.35/22.5/slate/C,1.9/20.7/blue/D,3.45/18.3/rust/E$-$,5.0/18.6/teal/E}{
+  \fill[\c] (\x,0) rectangle (\x+1.1,\v);
+  \node[anchor=south,value] at (\x+.55,\v) {\v};
+  \node[anchor=north,tick] at (\x+.55,-.3) {\n};}
+\end{scope}
+\begin{scope}[xshift=7.8cm,x=1cm,y=.048cm]
+ \foreach \x/\v/\c/\n/\lbl in {.35/55.0/slate/C/55.0,1.9/57.1/blue/D/57.1,3.45/53.2/rust/E$-$/53.2,5.0/50.9/teal/E/50.9}{
+  \fill[\c] (\x,0) rectangle (\x+1.1,\v);
+  \node[anchor=south,value] at (\x+.55,\v) {\lbl};
+  \node[anchor=north,tick] at (\x+.55,-.8) {\n};}
+\end{scope}
+\end{tikzpicture}
+\caption{Average work per test task in unfamiliar rooms for each agent (C no memory, D examples, E$-$ keep-all, E edited). Left: model calls. Right: weighted tokens, where each token written counts 4 times a token read. Practice, retries, and editing are excluded.}
+\label{fig:cost}
+\end{figure}
+
+With saved examples the agent made almost 2 fewer calls per task than it did on its own, yet used more weighted tokens. The edited version used about 6,200 fewer weighted tokens per test task than the example version. Writing tips, retrying games, and testing edits also took calls. The total cost per task would require spreading that upfront expense over all the tasks that reused the notes.
+
+\section{Discussion}\label{sec:discussion}
+Several design choices shaped the final system, and most of them came from watching earlier versions fail (Section~2). Saved Python routines were abandoned because most proposed routines failed when replayed against the game they came from, and sending the error messages back to the model fixed none of the rejected ones. We replaced them with plain-English tips, which are easier for a small model to write and for a person to read. An actor that writes a whole plan before exploring did far worse than one that chooses a move, sees the simulator's reply, and chooses again, so the actor works one move at a time. Tips are tied to a task type, and a recipe (a tip for a whole task type) is kept separate from the corrections added later, because a discovery about one kitchen, such as where a mug happened to be, is a poor guide to the next kitchen. Our first rule-updating system rewrote recipes after a single win and ended up with fewer first-try wins than the version that never changed a tip, so the edited rulebook now changes a tip only after repeated use and a poor score. Finally, asking the model to grade whether a tip helped was unreliable, since it tended to say the advice had been followed whenever the game went well. We replaced the grader with a check of the actual moves, which caught 15 of 18 harmful cases in our test (Section~4.3).
+
+These choices explain much of what the results show. Notes helped most on heating tasks, where the agent without notes won only 3 of 23 (Section~6.2), and made little difference on cooling and lamp tasks. Letting an agent write notes also lets it write wrong ones, and without a way to catch harm the same mistake can spread across many rooms. The comparison between editing and keeping every rule is therefore less about accuracy than about what the rulebook looks like afterward, which the rest of this section discusses.
 \subsection{How far do the results go?}
-Before the final run, we wrote down what would persuade us to prefer edited rules. They had to beat examples by ten percentage points, or be close enough that a tie was plausible while cutting total cost by at least 30\%. Either way, we also wanted convincing evidence that editing beat keeping every rule.
+Before the final run, we wrote down what would persuade us to prefer edited rules. They had to beat examples by 10 percentage points, or be close enough that a tie was plausible while cutting total cost by at least 30\% relative to examples. Either way, we also wanted convincing evidence that editing beat keeping every rule.
 
-The observed gain over examples was nine points in unfamiliar rooms. Test-day savings were about 11\%. The cost target included practice, so test-day figures alone can't settle it.
+The observed gain over examples was 9 points in unfamiliar rooms, short of the 10-point target. Test-day savings were about 11\% relative to examples, short of 30\%. The cost target included practice, so test-day figures alone cannot settle it, but neither criterion was clearly met.
 
-The difference between edited and keep-all rules was just $-0.4$ percentage points. To see how much the choice of chores mattered, we repeatedly drew 134 tasks from the test set, allowing repeats. Each draw used the same tasks for both methods. The middle 95\% of the resulting differences ran from $-6.0$ to $+5.2$ points. Either book could plausibly have an edge.
+The difference between edited and keep-all rules was just $-0.4$ percentage points. To see how much the choice of tasks mattered, we repeatedly drew 134 tasks from the test set with replacement (a bootstrap). Each draw used the same tasks for both methods. The middle 95\% of the resulting differences ran from $-6.0$ to $+5.2$ points. The interval includes zero, so either rulebook could plausibly have an edge and we cannot name a winner.
 
-\newpage
+That calculation holds the rulebooks fixed. It does not account for variation between replicates, and we ran no formal significance tests, so the results are descriptive. With only 2 rulebooks per method, we know far more about how these particular rulebooks performed than about what a fresh pair would do.
 
-That calculation holds the books fixed. Our planned statistical tests also account for variation between practice runs and the chance of finding a difference when testing several claims. These results are descriptive. With only two books per method, we know far more about how these particular books performed than about what a fresh pair would do.
+Within the rulebooks, editing also changed what the surviving rules look like (Section~6.5). Newer rules in the edited rulebooks were as good as or slightly better than older ones, while newer rules in the keep-all rulebooks were worse, and the edited rulebooks left far fewer rules that were never used. These patterns rest on a few dozen rules and were not tested statistically, but they point to a possible further advantage of editing beyond rulebook size.
 
-The differences between books suggest another experiment: do separately trained rulebooks complement one another? We evaluated each book on its own; we did not merge them or let the agent switch books during a task. A follow-up could compare each book alone with a merged library and with a switching policy that starts with one book and consults the other after a predefined sign of trouble. The current agent retrieves its tips at the start of a task, so switching would require an added retrieval step and a clear trigger. This comparison could show whether one book helps on tasks where the other struggles; the present results do not answer that question.
+\subsection{Future work}
+The 2 rulebooks trained on the same kinds of tasks, in a different order, ended up with very different recipes and with opposite strengths on heating and lamp tasks (Section~6.3). The variation probably comes from 2 sources: the order in which practice tasks arrive, which decides what the writer sees first, and the randomness of the rule-writing model itself. We built 2 rulebooks per method mainly to put error bounds on the comparison, not to explain this variation, so we do not know how large each source is, why it is so strong when the procedure is the same, or how many independently built rulebooks it would take before their per-task results stabilize.
+
+A natural follow-up would hold the task order fixed and vary only the random seed (the number that fixes the model's sampling randomness), then do the reverse, and compare how much the resulting rulebooks differ.
+
+One could combine independently trained rulebooks, for example by switching to a second rulebook when the first runs into trouble, as double Q-learning does with 2 value estimates. We did not try this, and we are not convinced it is the best route. Averaging over several rulebooks may reduce some random bias, but it would not explain why one was better than another on a particular task type, and it multiplies the practice cost by the number of rulebooks. Removing the variation between rulebooks may also be unnecessary.
+
+A cheaper idea is to fix weak areas directly. After practice, the task types on which a rulebook does worst (heating for one of our keep-all rulebooks, lamps for the other) could be identified from evaluation results, and the writer could be given targeted prompts, or synthetic practice tasks generated on demand, to explore those scenarios and write rules for them. This addresses the underrepresented cases a rulebook actually has, rather than hoping that a second one happens to cover them.
+
+A related experiment, the ablation described in Section~6.5, is to remove only the older or only the added rules from a game-300 rulebook and re-run the same 80 tasks, which would show how much the late additions mattered. All of these are future work; none was run here.
+
 
 \section{Conclusion}
-If we sent this agent into another unfamiliar kitchen, we'd give it the notes. The edited manuals averaged 94 finished chores out of 134, up from 70 with no memory. As for editing, one win separated the manuals across both runs. The edited manuals held about a fifth as many rules. That's a welcome saving when you're trying to find out who told the agent to wash something on its way to the fridge.
+We studied a living library, a self-improving collection of skills and experiences that lets an agent adapt to new tasks, using a small language model in a text-based household simulator. The agent is built from a planner, an actor, a memory that retrieves a few relevant tips at the start of each game, and a rule writer that learns from practice games. Making it work meant moving from saved code to plain-English tips, letting the agent react to each simulator reply, scoping tips to task types, and checking real moves, not the model's own judgment, to find tips that hurt. The central design question was whether the rulebook should only grow or should also be edited, and we built both versions around the same rule writer so that the comparison is direct.
 
+Written notes helped substantially: in unfamiliar rooms, success rose from about 52\% with no memory and 61\% with saved example games to about 70\% with either kind of rulebook, with most of the gain on heating tasks. Editing did not change the success rate, but it kept the rulebook about one fifth the size, retired weak rules, kept newer rules at least as good as older ones, and made individual tips somewhat less likely to be harmful when used. Notes made games shorter but only modestly cheaper. Two rulebooks built the same way differed a lot from each other, so the results describe these particular rulebooks more reliably than they predict a new pair.
+
+These results come from simulated households only. Whether the same approach helps agents doing long-term coding, security testing, or engineering work remains a hypothesis, though the properties we tested, such as transferable tips, evidence-based retirement, and rulebooks a person can read and correct, do not depend on the kitchen setting. The natural next steps are to separate where the variation between rulebooks comes from, and to add targeted rules or synthetic practice for task types a rulebook covers poorly, instead of trying to average the variation away.
 \begingroup
 \small
 \begin{thebibliography}{6}
